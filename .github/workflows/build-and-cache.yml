@@ -31,15 +31,31 @@ jobs:
     env:
       CACHIX_NAME: ${{ vars.CACHIX_NAME || 'taranarmo' }}
     steps:
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
+      - name: Start background disk cleanup
+        run: |
+          cat <<'EOF' > /tmp/free-disk.sh
+          #!/usr/bin/env bash
+          set -u
+          SECONDS=0
+          sudo bash -c '
+            for dir in \
+              /usr/local/lib/android \
+              /usr/share/dotnet \
+              /opt/ghc \
+              /usr/local/.ghcup \
+              /usr/local/share/boost \
+              /opt/hostedtoolcache/CodeQL; do
+              [ -e "$dir" ] && rm -rf "$dir" &
+            done
+            swapoff -a 2>/dev/null || true
+            rm -f /mnt/swapfile /swapfile || true
+            wait
+          '
+          echo "Background disk cleanup finished in ${SECONDS}s"
+          EOF
+          chmod +x /tmp/free-disk.sh
+          nohup /tmp/free-disk.sh </dev/null >/tmp/free-disk.log 2>&1 &
+          echo $! > /tmp/free-disk.pid
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -90,6 +106,20 @@ jobs:
           fi
           echo "Active substituters: $(nix config show substituters)"
           echo "Active trusted-public-keys: $(nix config show trusted-public-keys)"
+
+      - name: Wait for background disk cleanup
+        run: |
+          SECONDS=0
+          if [ -f /tmp/free-disk.pid ]; then
+            pid=$(cat /tmp/free-disk.pid)
+            while kill -0 "$pid" 2>/dev/null; do
+              sleep 1
+            done
+          fi
+          echo "Waited ${SECONDS}s for background disk cleanup"
+          if [ -f /tmp/free-disk.log ]; then
+            cat /tmp/free-disk.log
+          fi
 
       - name: Build all NixOS configurations
         env:
