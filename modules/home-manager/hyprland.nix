@@ -14,8 +14,6 @@ in
     wlr-randr # monitor management
     grim # screenshots
     grimblast
-    swaylock
-    swayidle
     nwg-bar
     wofi
     brightnessctl
@@ -82,6 +80,8 @@ in
         misc = {
           force_default_wallpaper = 0;
           vrr = 3;
+          mouse_move_enables_dpms = true;
+          key_press_enables_dpms = true;
         };
         render = {
           cm_auto_hdr = 0;
@@ -156,7 +156,6 @@ in
 
       exec_cmd = [
         "hyprland-per-window-layout"
-        "swayidle -w timeout 90 'brightnessctl -s & brightnessctl set 5%' resume 'brightnessctl -r' timeout 180 'swaylock -f -c 000000' timeout 200 'hyprctl dispatch dpms off' resume 'hyprctl dispatch dpms on' timeout 1200 'systemctl suspend' before-sleep 'swaylock -f -c 000000'"
         "[ -d /tmp/screenshots ] || mkdir /tmp/screenshots"
         "wl-paste --type text --watch cliphist store"
         "wl-paste --type image --watch cliphist store"
@@ -201,7 +200,7 @@ in
         (bind "SUPER + D"         ''hl.dsp.exec_cmd("rofi -show drun")'')
         (bind "SUPER + V"         ''hl.dsp.exec_cmd("cliphist list | rofi -dmenu | cliphist decode | wl-copy")'')
 
-        (bind "CONTROL + ALT + L"      ''hl.dsp.exec_cmd("swaylock -f -c 000000")'')
+        (bind "CONTROL + ALT + L"      ''hl.dsp.exec_cmd("loginctl lock-session")'')
         (bind "CONTROL + ALT + Delete" ''hl.dsp.exec_cmd("nwg-bar")'')
 
         (bind "Print" ''hl.dsp.exec_cmd("grimblast copy area")'')

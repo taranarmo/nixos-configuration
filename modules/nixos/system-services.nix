@@ -53,5 +53,24 @@
     SuspendState = "mem";
   };
 
+  # Avoid systemd-sleep user.slice freeze deadlocks with FUSE mounts (e.g.
+  # gvfsd-fuse, xdg-document-portal) that time out and abort suspend.
+  systemd.services.systemd-suspend = {
+    overrideStrategy = "asDropin";
+    environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS = "0";
+  };
+  systemd.services.systemd-hibernate = {
+    overrideStrategy = "asDropin";
+    environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS = "0";
+  };
+  systemd.services.systemd-hybrid-sleep = {
+    overrideStrategy = "asDropin";
+    environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS = "0";
+  };
+  systemd.services.systemd-suspend-then-hibernate = {
+    overrideStrategy = "asDropin";
+    environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS = "0";
+  };
+
   hardware.enableAllFirmware = true;
 }

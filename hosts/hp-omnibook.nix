@@ -77,4 +77,8 @@
   custom.display.internalBitdepth = 10;
 
   custom.networking.wirelessInterface = "wlo1";
+
+  # No swap/hibernate configured on this host; avoid unsupported suspend-then-hibernate
+  # fallback warnings when closing the lid while docked.
+  services.logind.settings.Login.HandleLidSwitchDocked = lib.mkForce "suspend";
 }
