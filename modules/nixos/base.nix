@@ -54,6 +54,8 @@
   programs.mtr.enable = true;
   programs.gnupg.agent.enable = true;
 
+  programs.ladybird.enable = true;
+
   security.polkit.enable = true;
 
   catppuccin = {
