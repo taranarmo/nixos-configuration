@@ -13,6 +13,10 @@
     ./sandbox.nix
   ];
 
+  home.packages = with llm-pkgs; [
+    autolith
+  ];
+
   programs.antigravity-cli = {
     enable = true;
     package = llm-pkgs.antigravity-cli;
