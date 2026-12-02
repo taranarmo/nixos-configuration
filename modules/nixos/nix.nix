@@ -19,9 +19,20 @@
       max-substitution-jobs = 30;
     };
     registry = {
-      nixpkgs-unfree.flake = inputs.nixpkgs-unfree;
-      unfree.flake = inputs.nixpkgs-unfree;
+      nixpkgs-unfree.to = {
+        type = "path";
+        path = "${inputs.nixpkgs-unfree}";
+      };
+      unfree.to = {
+        type = "path";
+        path = "${inputs.nixpkgs-unfree}";
+      };
     };
+  };
+
+  programs.tack = {
+    enable = true;
+    nixConfTokens = true;
   };
 
   programs.nh = {
