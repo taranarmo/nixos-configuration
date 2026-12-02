@@ -262,6 +262,13 @@
       hydra.enable = true;
       notebook-navigator = {
         enable = true;
+        # Patch upstream deprecated hydra.nvim option (hint.border -> hint.float_opts.border)
+        package = pkgs.vimPlugins.NotebookNavigator-nvim.overrideAttrs (old: {
+          postPatch = (old.postPatch or "") + ''
+            substituteInPlace lua/notebook-navigator/init.lua \
+              --replace-fail 'hint = { border = "rounded" }' 'hint = { float_opts = { border = "rounded" } }'
+          '';
+        });
         settings = {
           activate_hydra_keys = "<leader>h";
           hydra_keys = {
