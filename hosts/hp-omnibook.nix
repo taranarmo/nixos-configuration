@@ -65,8 +65,6 @@
     ];
   };
 
-  swapDevices = [ ];
-
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   hardware.cpu.intel.npu.enable = true;
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
@@ -78,7 +76,5 @@
 
   custom.networking.wirelessInterface = "wlo1";
 
-  # No swap/hibernate configured on this host; avoid unsupported suspend-then-hibernate
-  # fallback warnings when closing the lid while docked.
-  services.logind.settings.Login.HandleLidSwitchDocked = lib.mkForce "suspend";
+  custom.memory.swapfileSizeMiB = 32 * 1024;
 }

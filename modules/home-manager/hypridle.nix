@@ -33,7 +33,7 @@ in
 
         {
           timeout = 660;
-          on-timeout = "systemctl suspend";
+          on-timeout = "systemctl suspend-then-hibernate";
         }
       ];
     };

@@ -46,10 +46,15 @@
   services.ollama.enable = false;
   services.pcscd.enable = true;
   services.fwupd.enable = true;
-  services.logind.settings.Login.HandleLidSwitchDocked = "suspend-then-hibernate";
+  services.logind.settings.Login = {
+    HandleLidSwitch = "suspend-then-hibernate";
+    HandleLidSwitchExternalPower = "suspend-then-hibernate";
+    HandleLidSwitchDocked = "suspend-then-hibernate";
+  };
 
   systemd.sleep.settings.Sleep = {
-    HibernateDelaySec = "30m";
+    HibernateDelaySec = "24h";
+    HibernateOnACPower = "no";
     SuspendState = "mem";
   };
 

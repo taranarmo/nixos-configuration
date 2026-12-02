@@ -32,7 +32,6 @@
     "rd.systemd.show_status=false"
     "rd.udev.log_level=0"
     "udev.log_priority=2"
-    "resume_offset=533760"
     "mem_sleep_default=deep"
   ];
 
@@ -49,8 +48,6 @@
       "dmask=0077"
     ];
   };
-
-  swapDevices = [ ];
 
   # Enables DHCP on each ethernet and wireless interface. In case of scripted networking
   # (the default) this is the recommended approach. When using systemd-networkd it's
