@@ -22,6 +22,7 @@
     ./modules/nixos/multimedia.nix
     ./modules/nixos/noise-suppression.nix
     ./modules/nixos/graphics.nix
+    ./modules/nixos/intel-compute.nix
     ./modules/nixos/system-services.nix
     ./modules/nixos/memory.nix
     ./modules/nixos/notebook.nix

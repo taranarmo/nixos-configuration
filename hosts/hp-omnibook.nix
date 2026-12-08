@@ -26,7 +26,7 @@
   boot.kernelModules = [ "kvm-intel" ];
   boot.extraModulePackages = [ ];
 
-  # Meteor Lake (iGPU device ID 7d51): drive the iGPU with `xe` instead of
+  # Arrow Lake-H (Core Ultra 7 255H, Xe-LPG+ iGPU device ID 7d51): drive the iGPU with `xe` instead of
   # `i915` to avoid GPU hangs under sustained Vulkan/DXVK load (Steam games).
   boot.kernelParams = [
     "i915.force_probe=!7d51"
@@ -71,6 +71,10 @@
 
   custom.notebook.enable = true;
   custom.battery-manager.enable = true;
+  # System half of the Intel GPU compute stack (OpenCL 3.0 + Level Zero) and
+  # the matching user tooling (llama.cpp SYCL/Vulkan, OpenVINO).
+  custom.intel-compute.enable = true;
+  home-manager.users.taranarmo.custom.intel-ai.enable = true;
   custom.display.scaling = "1.33";
   custom.display.internalBitdepth = 10;
 

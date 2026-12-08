@@ -8,6 +8,7 @@
     ../modules/home-manager/tmux.nix
     ../modules/home-manager/utilities.nix
     ../modules/home-manager/development.nix
+    ../modules/home-manager/intel-ai.nix
     ../modules/home-manager/pdf-viewer.nix
     ../modules/home-manager/mpv.nix
     ../modules/home-manager/hyprland.nix
