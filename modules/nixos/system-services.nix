@@ -52,6 +52,10 @@
     HandleLidSwitchDocked = "suspend-then-hibernate";
   };
 
+  # Hibernate cleanly to swapfile at critical battery (2%) instead of
+  # HybridSleep (which stays in s2idle) or PowerOff (which drops unsaved state).
+  services.upower.criticalPowerAction = "Hibernate";
+
   systemd.sleep.settings.Sleep = {
     HibernateDelaySec = "36h";
     HibernateOnACPower = "no";
