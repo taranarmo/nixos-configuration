@@ -10,9 +10,43 @@ with lib;
 let
   cfg = config.custom.battery-manager;
 
+  isOnAcFn = ''
+    is_on_ac() {
+      local saw_ac_supply=0
+      local ps type online bat status
+      for ps in /sys/class/power_supply/*; do
+        [ -d "$ps" ] || continue
+        type=$(${pkgs.coreutils}/bin/cat "$ps/type" 2>/dev/null || true)
+        if [ "$type" = "Mains" ] || [ "$type" = "USB" ]; then
+          if [ -r "$ps/online" ]; then
+            saw_ac_supply=1
+            online=$(${pkgs.coreutils}/bin/cat "$ps/online" 2>/dev/null || echo 0)
+            if [ "$online" = "1" ]; then
+              return 0
+            fi
+          fi
+        fi
+      done
+      if [ "$saw_ac_supply" = 1 ]; then
+        return 1
+      fi
+      # Fallback only when no Mains/USB supply exposes an online attribute
+      for bat in /sys/class/power_supply/BAT*; do
+        [ -d "$bat" ] || continue
+        status=$(${pkgs.coreutils}/bin/cat "$bat/status" 2>/dev/null || echo Unknown)
+        if [ "$status" = "Charging" ] || [ "$status" = "Full" ]; then
+          return 0
+        fi
+      done
+      return 1
+    }
+  '';
+
   # Helper script that writes to sysfs. Runs as root.
   writeScript = pkgs.writeShellScriptBin "battery-charge-control-write" ''
     set -euo pipefail
+
+    ${isOnAcFn}
 
     detect_interface() {
       if [ -f "/sys/class/power_supply/BAT0/charge_control_limit_max" ]; then
@@ -105,7 +139,7 @@ let
           # during manual testing).
           systemctl start --no-block battery-charge-hold.service >/dev/null 2>&1 || true
           cap=$(cat /sys/class/power_supply/BAT0/capacity 2>/dev/null || echo 0)
-          if [ "$cap" -ge 80 ]; then
+          if is_on_ac && [ "$cap" -ge 80 ]; then
             echo inhibit-charge > /sys/class/power_supply/BAT0/charge_behaviour 2>/dev/null || true
           fi
         else
@@ -318,22 +352,34 @@ in
       }
     ];
 
-    # Re-arm battery charge hold immediately when an AC or USB-PD charger is plugged in or renegotiates.
+    # Re-arm or release battery charge hold immediately when an AC or USB-PD charger is plugged in, unplugged, or renegotiates.
     # Note: We write directly to sysfs rather than restarting the daemon service, preventing
     # rapid-fire udev bursts across multiple power supplies from tripping systemd's StartLimitBurst.
-    services.udev.extraRules = let
-      udevInhibitScript = pkgs.writeShellScript "udev-battery-charge-inhibit" ''
-        if [ "$(${pkgs.coreutils}/bin/cat /var/lib/battery-charge-hold/limit 2>/dev/null)" = "80" ]; then
+    services.udev.extraRules =
+      let
+        udevPowerSupplyScript = pkgs.writeShellScript "udev-battery-charge-hold" ''
+          ${isOnAcFn}
+          [ -e /run/battery-charge-hold.sleeping ] && exit 0
           cb=/sys/class/power_supply/BAT0/charge_behaviour
-          cap=$(${pkgs.coreutils}/bin/cat /sys/class/power_supply/BAT0/capacity 2>/dev/null || echo 0)
-          if [ "$cap" -ge 80 ] && [ -w "$cb" ]; then
-            echo inhibit-charge > "$cb" 2>/dev/null || true
+          [ -w "$cb" ] || exit 0
+          if [ "$(${pkgs.coreutils}/bin/cat /var/lib/battery-charge-hold/limit 2>/dev/null)" = "80" ]; then
+            if is_on_ac; then
+              cap=$(${pkgs.coreutils}/bin/cat /sys/class/power_supply/BAT0/capacity 2>/dev/null || echo 0)
+              if [ "$cap" -ge 80 ]; then
+                echo inhibit-charge > "$cb" 2>/dev/null || true
+              fi
+            else
+              cur=$(${pkgs.gnugrep}/bin/grep -o '\[[a-z-]*\]' "$cb" 2>/dev/null | ${pkgs.coreutils}/bin/tr -d '[]')
+              if [ "$cur" != "auto" ]; then
+                echo auto > "$cb" 2>/dev/null || true
+              fi
+            fi
           fi
-        fi
+        '';
+      in
+      ''
+        SUBSYSTEM=="power_supply", ATTR{online}=="?*", RUN+="${udevPowerSupplyScript}"
       '';
-    in ''
-      SUBSYSTEM=="power_supply", ATTR{online}=="1", RUN+="${udevInhibitScript}"
-    '';
 
     # Software limit notifier service (systemd user daemon)
     systemd.user.services.battery-soft-limit = {
@@ -412,6 +458,8 @@ in
           done
           [ -f "$cb" ] || exit 0
 
+          ${isOnAcFn}
+
           limit_file=/var/lib/battery-charge-hold/limit
           # While the limit is disabled the daemon never touches
           # charge_behaviour (except the one-shot auto restore below), so
@@ -419,6 +467,7 @@ in
           first=1
           last_limit=""
           last_status=""
+          last_ac=""
           exec 9>/run/battery-charge-hold.lock
           while :; do
             ${pkgs.util-linux}/bin/flock 9
@@ -437,10 +486,16 @@ in
               if [ -z "$cur" ]; then
                 cur=auto
               fi
+              if is_on_ac; then
+                ac=1
+              else
+                ac=0
+              fi
 
-              # Only intervene while on AC (anything but "Discharging").
+              # Only inhibit while on AC; on battery keep auto so HP firmware
+              # reports Discharging instead of Not charging.
               target=""
-              if [ "$status" != "Discharging" ]; then
+              if [ "$ac" = 1 ]; then
                 if [ "$cap" -ge 80 ]; then
                   target=inhibit-charge
                 elif [ "$cap" -le 75 ]; then
@@ -449,25 +504,28 @@ in
                   # The EC autonomously reset to active charging on charger plug; sync sysfs so it reflects auto charging up to 80%
                   target=auto
                 fi
+              else
+                target=auto
               fi
 
               if [ -n "$target" ]; then
                 # On the first iteration after every (re)start (boot,
                 # nixos-rebuild switch, resume hook, udev charger event),
-                # or if the mode changed, or if AC status transitioned,
+                # or if the mode changed, or if AC/charge status transitioned,
                 # or if target is inhibit-charge but hardware is actively Charging
                 # (stale sysfs cache bypassed by firmware/EC on charger swap),
                 # write unconditionally.
-                if [ "$first" = 1 ] || [ "$cur" != "$target" ] || [ "$status" != "$last_status" ] || { [ "$target" = "inhibit-charge" ] && [ "$status" = "Charging" ]; }; then
+                if [ "$first" = 1 ] || [ "$cur" != "$target" ] || [ "$status" != "$last_status" ] || [ "$ac" != "$last_ac" ] || { [ "$target" = "inhibit-charge" ] && [ "$status" = "Charging" ]; }; then
                   if err=$(echo "$target" > "$cb" 2>&1); then
-                    echo "set charge_behaviour=$target (cap=$cap%, status=$status, prev=$cur)"
+                    echo "set charge_behaviour=$target (cap=$cap%, ac=$ac, status=$status, prev=$cur)"
                     cur=$target
                   else
-                    echo "failed to set charge_behaviour=$target (cap=$cap%, status=$status): $err" >&2
+                    echo "failed to set charge_behaviour=$target (cap=$cap%, ac=$ac, status=$status): $err" >&2
                   fi
                 fi
               fi
               last_status=$status
+              last_ac=$ac
             elif [ "$first" = 1 ] || [ "$last_limit" = "80" ]; then
               if err=$(echo auto > "$cb" 2>&1); then
                 echo "set charge_behaviour=auto (limit=$limit)"
@@ -494,11 +552,12 @@ in
 
     # Coordinate sleep/wake with battery-charge-hold.service using a shared
     # lockfile and sleep flag so the daemon cannot race and write "auto" right
-    # before freeze. Before sleep, inhibit charging (harmless on battery, keeps
-    # an unplugged-then-plugged laptop from charging to 100% if the EC holds
-    # inhibit across sleep) and log energy/status transitions. On wake (or
-    # aborted sleep), StopWhenUnneeded triggers ExecStop to clear the flag, log
-    # post-sleep battery state, and restart battery-charge-hold.service so it
+    # before freeze. Before sleep while on AC, inhibit charging; on battery skip
+    # inhibit-charge (and ensure auto) because HP firmware reports BAT0/status as
+    # "Not charging" while inhibited, which masks discharging and confuses AC
+    # detection. On wake (or aborted sleep), StopWhenUnneeded triggers ExecStop
+    # to clear the flag, restore auto if unplugged while asleep, log post-sleep
+    # battery state, and restart battery-charge-hold.service so it
     # unconditionally re-asserts the mode against any stale kernel cache.
     systemd.services.battery-charge-hold-sleep = {
       description = "Inhibit battery charging across system sleep";
@@ -511,6 +570,7 @@ in
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = "${pkgs.writeShellScript "battery-charge-hold-sleep-start" ''
+          ${isOnAcFn}
           bat=/sys/class/power_supply/BAT0
           cb="$bat/charge_behaviour"
           [ -f "$cb" ] || exit 0
@@ -525,32 +585,50 @@ in
           status_before=$(cat "$bat/status" 2>/dev/null || echo Unknown)
           cur_before=$(grep -o '\[[a-z-]*\]' "$cb" 2>/dev/null | tr -d '[]')
           [ -n "$cur_before" ] || cur_before=unknown
+          if is_on_ac; then
+            ac=1
+          else
+            ac=0
+          fi
 
           if [ "$limit" = "80" ]; then
-            if ! err=$(echo inhibit-charge > "$cb" 2>&1); then
-              echo "pre-sleep: failed to set charge_behaviour=inhibit-charge (cap=$cap%, energy_now=$energy, status=$status_before): $err" >&2
-              exit 0
-            fi
+            if [ "$ac" = 1 ]; then
+              if ! err=$(echo inhibit-charge > "$cb" 2>&1); then
+                echo "pre-sleep: failed to set charge_behaviour=inhibit-charge (cap=$cap%, ac=$ac, energy_now=$energy, status=$status_before): $err" >&2
+                exit 0
+              fi
 
-            status_after="$status_before"
-            if [ "$status_before" = "Charging" ]; then
-              i=0
-              while [ "$i" -lt 8 ]; do
-                sleep 0.25
-                status_after=$(cat "$bat/status" 2>/dev/null || echo Unknown)
-                [ "$status_after" != "Charging" ] && break
-                i=$((i + 1))
-              done
-            fi
+              status_after="$status_before"
+              if [ "$status_before" = "Charging" ]; then
+                i=0
+                while [ "$i" -lt 8 ]; do
+                  sleep 0.25
+                  status_after=$(cat "$bat/status" 2>/dev/null || echo Unknown)
+                  [ "$status_after" != "Charging" ] && break
+                  i=$((i + 1))
+                done
+              fi
 
-            cur_after=$(grep -o '\[[a-z-]*\]' "$cb" 2>/dev/null | tr -d '[]')
-            [ -n "$cur_after" ] || cur_after=unknown
-            echo "pre-sleep: limit=$limit cap=$cap% energy_now=$energy status=$status_before->$status_after behaviour=$cur_before->$cur_after"
+              cur_after=$(grep -o '\[[a-z-]*\]' "$cb" 2>/dev/null | tr -d '[]')
+              [ -n "$cur_after" ] || cur_after=unknown
+              echo "pre-sleep: limit=$limit ac=$ac cap=$cap% energy_now=$energy status=$status_before->$status_after behaviour=$cur_before->$cur_after"
+            else
+              cur_after="$cur_before"
+              if [ "$cur_before" != "auto" ]; then
+                if err=$(echo auto > "$cb" 2>&1); then
+                  cur_after=auto
+                else
+                  echo "pre-sleep: failed to set charge_behaviour=auto (cap=$cap%, ac=$ac, energy_now=$energy, status=$status_before): $err" >&2
+                fi
+              fi
+              echo "pre-sleep: limit=$limit ac=$ac (on battery, skipping inhibit) cap=$cap% energy_now=$energy status=$status_before behaviour=$cur_before->$cur_after"
+            fi
           else
-            echo "pre-sleep: limit=$limit (unrestricted) cap=$cap% energy_now=$energy status=$status_before behaviour=$cur_before"
+            echo "pre-sleep: limit=$limit (unrestricted) ac=$ac cap=$cap% energy_now=$energy status=$status_before behaviour=$cur_before"
           fi
         ''}";
         ExecStop = "${pkgs.writeShellScript "battery-charge-hold-sleep-stop" ''
+          ${isOnAcFn}
           rm -f /run/battery-charge-hold.sleeping
           bat=/sys/class/power_supply/BAT0
           cb="$bat/charge_behaviour"
@@ -560,7 +638,20 @@ in
             status=$(cat "$bat/status" 2>/dev/null || echo Unknown)
             cur=$(grep -o '\[[a-z-]*\]' "$cb" 2>/dev/null | tr -d '[]')
             [ -n "$cur" ] || cur=unknown
-            echo "post-sleep: cap=$cap% energy_now=$energy status=$status behaviour=$cur"
+            if is_on_ac; then
+              ac=1
+            else
+              ac=0
+            fi
+            if [ "$ac" = 0 ] && [ "$cur" = "inhibit-charge" ]; then
+              if err=$(echo auto > "$cb" 2>&1); then
+                cur=auto
+                status=$(cat "$bat/status" 2>/dev/null || echo Unknown)
+              else
+                echo "post-sleep: failed to restore charge_behaviour=auto (cap=$cap%, ac=$ac): $err" >&2
+              fi
+            fi
+            echo "post-sleep: ac=$ac cap=$cap% energy_now=$energy status=$status behaviour=$cur"
             ${pkgs.systemd}/bin/systemctl --no-block restart battery-charge-hold.service
           fi
         ''}";

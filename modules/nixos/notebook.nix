@@ -14,23 +14,37 @@ let
     set -euo pipefail
 
     detect_power() {
-      # If any battery exists, check if any charger is online or battery is charging
+      # If any battery exists, check Mains/USB online state first; only fall back
+      # to battery status when no Mains/USB supply exposes an online attribute
+      # (HP firmware reports "Not charging" on battery when charge_behaviour is
+      # inhibited).
       if ls /sys/class/power_supply/BAT* >/dev/null 2>&1; then
+        local saw_ac_supply=0
         for ps in /sys/class/power_supply/*; do
+          [ -d "$ps" ] || continue
           type=$(cat "$ps/type" 2>/dev/null || true)
           if [ "$type" = "Mains" ] || [ "$type" = "USB" ]; then
-            online=$(cat "$ps/online" 2>/dev/null || echo 0)
-            if [ "$online" = "1" ]; then
-              echo "ac"
-              return
+            if [ -r "$ps/online" ]; then
+              saw_ac_supply=1
+              online=$(cat "$ps/online" 2>/dev/null || echo 0)
+              if [ "$online" = "1" ]; then
+                echo "ac"
+                return
+              fi
             fi
           fi
         done
 
+        if [ "$saw_ac_supply" = "1" ]; then
+          echo "battery"
+          return
+        fi
+
         # Fallback check on battery status
         for bat in /sys/class/power_supply/BAT*; do
+          [ -d "$bat" ] || continue
           status=$(cat "$bat/status" 2>/dev/null || echo "Unknown")
-          if [ "$status" != "Discharging" ] && [ "$status" != "Unknown" ]; then
+          if [ "$status" = "Charging" ] || [ "$status" = "Full" ]; then
             echo "ac"
             return
           fi
