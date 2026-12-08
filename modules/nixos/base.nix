@@ -23,7 +23,6 @@
     crosspipe
     bluez
     gnupg
-    rclone
     wl-clipboard
     gcc
     unzip

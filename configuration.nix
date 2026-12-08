@@ -26,5 +26,6 @@
     ./modules/nixos/memory.nix
     ./modules/nixos/notebook.nix
     ./modules/nixos/battery-manager.nix
+    ./modules/nixos/rclone.nix
   ];
 }
