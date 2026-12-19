@@ -71,6 +71,10 @@
 
   custom.notebook.enable = true;
   custom.battery-manager.enable = true;
+  custom.hp-bios-updater = {
+    enable = true;
+    productOid = 2102843521;
+  };
   # System half of the Intel GPU compute stack (OpenCL 3.0 + Level Zero) and
   # the matching user tooling (llama.cpp SYCL/Vulkan, OpenVINO).
   custom.intel-compute.enable = true;

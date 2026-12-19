@@ -67,6 +67,7 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 - `caches.nix`: Global binary cache settings (imports all caches from `caches/`).
 
 ### Host Roles
+- `hp-omnibook`: HP OmniBook 7 14-fr0xxx (board `8E3B`, Arrow Lake-H / Core Ultra 7 255H), `xe` iGPU driver, Intel NPU/compute, battery charge-limit patches, HP BIOS updater.
 - `nixos-ideapad`: Lenovo laptop, Intel graphics, power management optimized (powersave).
 - `hp-gaming`: Desktop gaming PC, Nvidia proprietary drivers, CUDA support, gaming optimizations.
 
@@ -96,6 +97,10 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 - `polkit` enabled for privilege escalation.
 - `gpg-agent` with `pinentry-tty` for secret management.
 - `pass` (Password Store) with OTP and file extensions.
+
+### HP OmniBook Firmware & Hardware Notes
+- **BIOS & Firmware Updates**: Managed via `custom.hp-bios-updater` in `modules/nixos/hp-bios-updater.nix` (`hp-bios-update` CLI + daily `hp-bios-update-check.timer`). Stages HP SoftPaq payloads onto `/boot/EFI/HP/` with a one-shot `systemd-boot` entry instead of USB flashing. See [`docs/hp-omnibook-bios-updates.md`](docs/hp-omnibook-bios-updates.md).
+- **Hardware & EC Docs**: Additional `8E3B` notes live in [`docs/plan-ec-firmware-inspection-8e3b.md`](docs/plan-ec-firmware-inspection-8e3b.md), [`docs/session-summary-battery-charge-limit.md`](docs/session-summary-battery-charge-limit.md), and [`docs/submitting-hp-wmi-8e3b-upstream.md`](docs/submitting-hp-wmi-8e3b-upstream.md).
 
 ### LLM Agents & Sandbox (`agent-box`)
 - Managed in `modules/home-manager/agents/`.
