@@ -9,15 +9,16 @@
     dedicatedServer.openFirewall = true; # Open ports in the firewall for Source Dedicated Server
     extraPackages = with pkgs; [
       mangohud
-      protonup-ng
     ];
+    # GE-Proton from the pinned nixpkgs, listed in Steam's
+    # "Force the use of a specific Steam Play compatibility tool" menu.
+    # The module exports STEAM_EXTRA_COMPAT_TOOLS_PATHS itself, so builds
+    # dropped into ~/.steam/root/compatibilitytools.d are not picked up.
+    extraCompatPackages = [ pkgs.proton-ge-bin ];
   };
   programs.gamemode.enable = true;
 
-  environment.sessionVariables = {
-    STEAM_EXTRA_COMPAT_TOOLS_PATHS = "\${HOME}/.steam/root/compatibilitytools.d";
-    # Doom 2016 fix for distorted sound is PULSE_LATENCY_MSEC=50 %command%
-  };
+  # Doom 2016 fix for distorted sound is PULSE_LATENCY_MSEC=50 %command%
 
   hardware.steam-hardware.enable = true;
 }

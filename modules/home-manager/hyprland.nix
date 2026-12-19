@@ -63,7 +63,7 @@ in
           gaps_out = 5;
           border_size = 2;
           layout = "dwindle";
-          allow_tearing = false;
+          allow_tearing = true;
           resize_on_border = true;
         };
         decoration = {
@@ -135,6 +135,15 @@ in
           mode = "preferred";
           position = "auto";
           scale = 1;
+        }
+      ];
+
+      # Let fullscreen games tear: Hyprland only grants it when the client asks
+      # for it (wp_tearing_control_v1); `immediate` forces it for game windows.
+      window_rule = [
+        {
+          match.class = "^(steam_app_.*|gamescope)$";
+          immediate = true;
         }
       ];
 
