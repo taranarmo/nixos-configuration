@@ -106,10 +106,9 @@ jobs:
         id: cachix-mode
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          CACHIX_NAME_VAR: ${{ vars.CACHIX_NAME }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          if [ -n "${CACHIX_AUTH_TOKEN:-}" ] || [ -n "${CACHIX_NAME_VAR:-}" ]; then
+          if [ -n "${CACHIX_NAME:-}" ]; then
             echo "can_use=true" >> "$GITHUB_OUTPUT"
           else
             echo "can_use=false" >> "$GITHUB_OUTPUT"
@@ -311,7 +310,7 @@ jobs:
           fi
 
       - name: Diff closures, comment on PR, and mark ready
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
