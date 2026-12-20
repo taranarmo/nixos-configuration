@@ -1,0 +1,192 @@
+name: "Setup Nix CI"
+description: "Start background disk cleanup, install Nix with tuned substituter priorities, and configure Cachix"
+
+inputs:
+  github_token:
+    description: "GitHub token for Nix access-tokens"
+    required: true
+  cachix_name:
+    description: "Cachix cache name"
+    required: true
+  cachix_auth_token:
+    description: "Cachix auth token (optional; enables pushing and private cache access)"
+    required: false
+    default: ""
+  head_repo:
+    description: "Pull request head repository full name (used to gate pushing on forks)"
+    required: false
+    default: ""
+
+outputs:
+  can_use:
+    description: "Whether Cachix pull substitution is configured"
+    value: ${{ steps.cachix-mode.outputs.can_use }}
+  can_push:
+    description: "Whether pushing to Cachix is permitted and authenticated"
+    value: ${{ steps.cachix-mode.outputs.can_push }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Start background disk cleanup
+      shell: bash
+      run: |
+        cat <<'EOF' > /tmp/free-disk.sh
+        #!/usr/bin/env bash
+        set -u
+        SECONDS=0
+        sudo bash -c '
+          for dir in \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL; do
+            [ -e "$dir" ] && ionice -c 3 nice -n 19 rm -rf "$dir" &
+          done
+          wait
+        '
+        echo "Background disk cleanup finished in ${SECONDS}s"
+        EOF
+        chmod +x /tmp/free-disk.sh
+
+        cat <<'EOF' > /tmp/wait-free-disk.sh
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [ -f /tmp/free-disk.waited ]; then
+          exit 0
+        fi
+        SECONDS=0
+        if [ -f /tmp/free-disk.lock ]; then
+          flock /tmp/free-disk.lock true
+        fi
+        echo "Waited ${SECONDS}s for background disk cleanup"
+        if [ -f /tmp/free-disk.log ]; then
+          cat /tmp/free-disk.log
+        fi
+        sudo swapoff -a 2>/dev/null || true
+        sudo rm -f /mnt/swapfile /swapfile || true
+        touch /tmp/free-disk.waited
+        EOF
+        chmod +x /tmp/wait-free-disk.sh
+
+        exec 9>/tmp/free-disk.lock
+        flock 9
+        nohup /tmp/free-disk.sh </dev/null >/tmp/free-disk.log 2>&1 &
+        exec 9>&-
+
+    - name: Install Nix
+      uses: cachix/install-nix-action@v32
+      with:
+        extra_nix_config: |
+          experimental-features = nix-command flakes
+          access-tokens = github.com=${{ inputs.github_token }}
+          substituters = https://cache.nixos.org/?priority=1 https://cache.nixos-cuda.org?priority=2 https://nix-community.cachix.org?priority=2 https://hyprland.cachix.org?priority=2 https://cache.flox.dev?priority=2 https://cache.numtide.com?priority=3
+          extra-trusted-public-keys = cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M= flox-cache-public-1:7F4OyH7ZCnFhcze3fJdfyXYLQw/aV7GEed86nQ7IsOs= hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+          max-jobs = 2
+          cores = 4
+          max-substitution-jobs = 24
+          http-connections = 40
+          download-buffer-size = 134217728
+          min-free = 5368709120
+          max-free = 16106127360
+
+    - name: Determine Cachix capabilities
+      id: cachix-mode
+      shell: bash
+      env:
+        CACHIX_NAME: ${{ inputs.cachix_name }}
+        CACHIX_AUTH_TOKEN: ${{ inputs.cachix_auth_token }}
+        HEAD_REPO: ${{ inputs.head_repo }}
+      run: |
+        if [ -n "${CACHIX_NAME:-}" ]; then
+          echo "can_use=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "can_use=false" >> "$GITHUB_OUTPUT"
+        fi
+        if [ -n "${CACHIX_NAME:-}" ] && [ -n "${CACHIX_AUTH_TOKEN:-}" ] && { [ "${GITHUB_EVENT_NAME}" != "pull_request" ] || [ "${HEAD_REPO}" = "${GITHUB_REPOSITORY}" ]; }; then
+          echo "can_push=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "can_push=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Configure Cachix
+      if: steps.cachix-mode.outputs.can_use == 'true'
+      uses: cachix/cachix-action@v18
+      with:
+        name: ${{ inputs.cachix_name }}
+        authToken: ${{ inputs.cachix_auth_token }}
+        skipPush: true
+        useDaemon: false
+
+    - name: Preserve upstream substituters
+      shell: bash
+      run: |
+        python3 - <<'PY'
+        import os, pathlib, re
+        from urllib.parse import parse_qs, urlsplit
+
+        conf = pathlib.Path(os.environ["HOME"]) / ".config" / "nix" / "nix.conf"
+        if conf.is_file():
+            out = []
+            all_subs = []
+            all_keys = []
+            sub_re = re.compile(r"^\s*(?:extra-)?substituters\s*=\s*(.*)$")
+            key_re = re.compile(r"^\s*(?:extra-)?trusted-public-keys\s*=\s*(.*)$")
+            nixos_key = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
+            for line in conf.read_text().splitlines():
+                m = sub_re.match(line)
+                if m:
+                    for tok in m.group(1).split():
+                        parts = urlsplit(tok)
+                        base = f"{parts.scheme}://{parts.netloc}{parts.path}".rstrip("/")
+                        if base == "https://cache.nixos.org":
+                            continue
+                        if not parse_qs(parts.query).get("priority"):
+                            sep = "&" if "?" in tok else "?"
+                            tok = f"{tok}{sep}priority=4"
+                        if tok not in all_subs:
+                            all_subs.append(tok)
+                    continue
+                m = key_re.match(line)
+                if m:
+                    for tok in m.group(1).split():
+                        if tok != nixos_key and tok not in all_keys:
+                            all_keys.append(tok)
+                    continue
+                out.append(line)
+            if all_subs:
+                out.append(f"extra-substituters = {' '.join(all_subs)}")
+            if all_keys:
+                out.append(f"extra-trusted-public-keys = {' '.join(all_keys)}")
+            conf.write_text("\n".join(out) + ("\n" if out else ""))
+        PY
+
+        active_subs=$(nix config show substituters)
+        active_keys=$(nix config show trusted-public-keys)
+        echo "Active substituters: $active_subs"
+        echo "Active trusted-public-keys: $active_keys"
+
+        ACTIVE_SUBS="$active_subs" ACTIVE_KEYS="$active_keys" python3 - <<'PY'
+        import os, sys
+        from urllib.parse import parse_qs, urlsplit
+
+        subs = os.environ["ACTIVE_SUBS"].split()
+        keys = os.environ["ACTIVE_KEYS"].split()
+        nixos_key = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
+
+        nixos_count = sum(1 for t in subs if t.split("?", 1)[0].rstrip("/") == "https://cache.nixos.org")
+        if nixos_count != 1:
+            print(f"ERROR: expected cache.nixos.org exactly once in substituters, found {nixos_count}: {subs}", file=sys.stderr)
+            sys.exit(1)
+
+        missing_prio = [t for t in subs if not parse_qs(urlsplit(t).query).get("priority")]
+        if missing_prio:
+            print(f"ERROR: substituters missing priority= parameter: {missing_prio}", file=sys.stderr)
+            sys.exit(1)
+
+        if nixos_key not in keys:
+            print(f"ERROR: missing cache.nixos.org public key in trusted-public-keys: {keys}", file=sys.stderr)
+            sys.exit(1)
+        PY

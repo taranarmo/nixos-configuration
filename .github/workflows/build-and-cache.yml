@@ -29,269 +29,69 @@ permissions:
   pull-requests: write
   issues: write
 
+env:
+  CACHIX_NAME: ${{ vars.CACHIX_NAME || 'taranarmo' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 330
-    env:
-      CACHIX_NAME: ${{ vars.CACHIX_NAME || 'taranarmo' }}
+    outputs:
+      fanout: ${{ steps.plan.outputs.fanout }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      - name: Start background disk cleanup
-        run: |
-          cat <<'EOF' > /tmp/free-disk.sh
-          #!/usr/bin/env bash
-          set -u
-          SECONDS=0
-          sudo bash -c '
-            for dir in \
-              /usr/local/lib/android \
-              /usr/share/dotnet \
-              /opt/ghc \
-              /usr/local/.ghcup \
-              /usr/local/share/boost \
-              /opt/hostedtoolcache/CodeQL; do
-              [ -e "$dir" ] && ionice -c 3 nice -n 19 rm -rf "$dir" &
-            done
-            wait
-          '
-          echo "Background disk cleanup finished in ${SECONDS}s"
-          EOF
-          chmod +x /tmp/free-disk.sh
-
-          cat <<'EOF' > /tmp/wait-free-disk.sh
-          #!/usr/bin/env bash
-          set -euo pipefail
-          if [ -f /tmp/free-disk.waited ]; then
-            exit 0
-          fi
-          SECONDS=0
-          if [ -f /tmp/free-disk.lock ]; then
-            flock /tmp/free-disk.lock true
-          fi
-          echo "Waited ${SECONDS}s for background disk cleanup"
-          if [ -f /tmp/free-disk.log ]; then
-            cat /tmp/free-disk.log
-          fi
-          sudo swapoff -a 2>/dev/null || true
-          sudo rm -f /mnt/swapfile /swapfile || true
-          touch /tmp/free-disk.waited
-          EOF
-          chmod +x /tmp/wait-free-disk.sh
-
-          exec 9>/tmp/free-disk.lock
-          flock 9
-          nohup /tmp/free-disk.sh </dev/null >/tmp/free-disk.log 2>&1 &
-          exec 9>&-
-
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Nix
-        uses: cachix/install-nix-action@v32
+      - name: Setup Nix CI
+        id: setup
+        uses: ./.github/actions/setup-nix-ci
         with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
-            substituters = https://cache.nixos.org/?priority=1 https://cache.nixos-cuda.org?priority=2 https://nix-community.cachix.org?priority=2 https://hyprland.cachix.org?priority=2 https://cache.flox.dev?priority=2 https://cache.numtide.com?priority=3
-            extra-trusted-public-keys = cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M= flox-cache-public-1:7F4OyH7ZCnFhcze3fJdfyXYLQw/aV7GEed86nQ7IsOs= hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
-            max-jobs = 2
-            cores = 4
-            max-substitution-jobs = 24
-            http-connections = 40
-            download-buffer-size = 134217728
-            min-free = 5368709120
-            max-free = 16106127360
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          cachix_name: ${{ env.CACHIX_NAME }}
+          cachix_auth_token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          head_repo: ${{ github.event.pull_request.head.repo.full_name }}
 
-      - name: Determine Cachix capabilities
-        id: cachix-mode
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        run: |
-          if [ -n "${CACHIX_NAME:-}" ]; then
-            echo "can_use=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "can_use=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -n "${CACHIX_AUTH_TOKEN:-}" ] && { [ "${GITHUB_EVENT_NAME}" != "pull_request" ] || [ "${HEAD_REPO}" = "${GITHUB_REPOSITORY}" ]; }; then
-            echo "can_push=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "can_push=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Configure Cachix
-        if: steps.cachix-mode.outputs.can_use == 'true'
-        uses: cachix/cachix-action@v18
-        with:
-          name: ${{ env.CACHIX_NAME }}
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          skipPush: true
-          useDaemon: false
-
-      - name: Preserve upstream substituters
-        run: |
-          python3 - <<'PY'
-          import os, pathlib, re
-          from urllib.parse import parse_qs, urlsplit
-
-          conf = pathlib.Path(os.environ["HOME"]) / ".config" / "nix" / "nix.conf"
-          if conf.is_file():
-              out = []
-              sub_re = re.compile(r"^\s*(?:extra-)?substituters\s*=\s*(.*)$")
-              key_re = re.compile(r"^\s*(?:extra-)?trusted-public-keys\s*=\s*(.*)$")
-              nixos_key = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-              for line in conf.read_text().splitlines():
-                  m = sub_re.match(line)
-                  if m:
-                      tokens = []
-                      for tok in m.group(1).split():
-                          parts = urlsplit(tok)
-                          base = f"{parts.scheme}://{parts.netloc}{parts.path}".rstrip("/")
-                          if base == "https://cache.nixos.org":
-                              continue
-                          if not parse_qs(parts.query).get("priority"):
-                              sep = "&" if "?" in tok else "?"
-                              tok = f"{tok}{sep}priority=4"
-                          tokens.append(tok)
-                      if tokens:
-                          out.append(f"extra-substituters = {' '.join(tokens)}")
-                      continue
-                  m = key_re.match(line)
-                  if m:
-                      tokens = [tok for tok in m.group(1).split() if tok != nixos_key]
-                      if tokens:
-                          out.append(f"extra-trusted-public-keys = {' '.join(tokens)}")
-                      continue
-                  out.append(line)
-              conf.write_text("\n".join(out) + ("\n" if out else ""))
-          PY
-
-          active_subs=$(nix config show substituters)
-          active_keys=$(nix config show trusted-public-keys)
-          echo "Active substituters: $active_subs"
-          echo "Active trusted-public-keys: $active_keys"
-
-          ACTIVE_SUBS="$active_subs" ACTIVE_KEYS="$active_keys" python3 - <<'PY'
-          import os, sys
-          from urllib.parse import parse_qs, urlsplit
-
-          subs = os.environ["ACTIVE_SUBS"].split()
-          keys = os.environ["ACTIVE_KEYS"].split()
-          nixos_key = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-
-          nixos_count = sum(1 for t in subs if t.split("?", 1)[0].rstrip("/") == "https://cache.nixos.org")
-          if nixos_count != 1:
-              print(f"ERROR: expected cache.nixos.org exactly once in substituters, found {nixos_count}: {subs}", file=sys.stderr)
-              sys.exit(1)
-
-          missing_prio = [t for t in subs if not parse_qs(urlsplit(t).query).get("priority")]
-          if missing_prio:
-              print(f"ERROR: substituters missing priority= parameter: {missing_prio}", file=sys.stderr)
-              sys.exit(1)
-
-          if nixos_key not in keys:
-              print(f"ERROR: missing cache.nixos.org public key in trusted-public-keys: {keys}", file=sys.stderr)
-              sys.exit(1)
-          PY
-
-      - name: Build all NixOS configurations
+      - name: Evaluate hosts and plan build
+        id: plan
         env:
           INPUT_HOST: ${{ inputs.host }}
           FORCE_BUILD: ${{ inputs.force_build || false }}
-          CAN_PUSH: ${{ steps.cachix-mode.outputs.can_push }}
+          CAN_USE: ${{ steps.setup.outputs.can_use }}
+          CAN_PUSH: ${{ steps.setup.outputs.can_push }}
+        run: |
+          bash .github/scripts/eval-hosts.sh
+
+          fanout=false
+          matrix='{"include":[]}'
+          if [ -s /tmp/build-targets.txt ] && [ "$CAN_USE" = "true" ] && [ "$CAN_PUSH" = "true" ]; then
+            mapfile -t build_targets < /tmp/build-targets.txt
+            if ! nix build "${build_targets[@]}" --dry-run >/dev/null 2>/tmp/dry-run.stderr; then
+              cat /tmp/dry-run.stderr >&2
+              echo "::warning::nix build --dry-run failed; skipping fan-out"
+            else
+              python3 .github/scripts/plan-fanout.py \
+                --eval-jsonl /tmp/head-eval.jsonl \
+                --dry-run-log /tmp/dry-run.stderr \
+                --max-workers 4 \
+                --min-components 2 \
+                --out-json /tmp/fanout-plan.json \
+                --summary-file "$GITHUB_STEP_SUMMARY"
+              fanout=$(jq -r '.fanout' /tmp/fanout-plan.json)
+              matrix=$(jq -c '.matrix' /tmp/fanout-plan.json)
+            fi
+          fi
+
+          echo "fanout=$fanout" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+      - name: Build NixOS configurations
+        if: steps.plan.outputs.fanout != 'true' && steps.plan.outputs.has_builds == 'true'
+        env:
+          CAN_PUSH: ${{ steps.setup.outputs.can_push }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          nix build --inputs-from . nixpkgs#nix-eval-jobs --out-link /tmp/nej-link
-          NEJ="/tmp/nej-link/bin/nix-eval-jobs"
-          echo "NEJ=$NEJ" >> "$GITHUB_ENV"
-
-          all_hosts=$(nix eval .#nixosConfigurations --apply builtins.attrNames --json)
-          if [ -n "$INPUT_HOST" ]; then
-            if ! [[ "$INPUT_HOST" =~ ^[A-Za-z0-9._-]+$ ]]; then
-              echo "Invalid host name '$INPUT_HOST'" >&2
-              exit 1
-            fi
-            if ! echo "$all_hosts" | jq -e --arg h "$INPUT_HOST" 'index($h) != null' >/dev/null; then
-              echo "Unknown host '$INPUT_HOST'. Available hosts: $all_hosts" >&2
-              exit 1
-            fi
-            hosts=("$INPUT_HOST")
-            select_expr="cfgs: { \"${INPUT_HOST}\" = cfgs.\"${INPUT_HOST}\".config.system.build.toplevel; }"
-          else
-            hosts_nl=$(echo "$all_hosts" | jq -r 'sort | .[]')
-            if [ -z "$hosts_nl" ]; then
-              echo "No hosts found in nixosConfigurations." >&2
-              exit 1
-            fi
-            mapfile -t hosts <<< "$hosts_nl"
-            select_expr='cfgs: builtins.mapAttrs (_: c: c.config.system.build.toplevel) cfgs'
-          fi
-          printf '%s\n' "${hosts[@]}" > /tmp/built-hosts.txt
-          expected_json=$(printf '%s\n' "${hosts[@]}" | jq -Rsc 'split("\n") | map(select(length > 0)) | sort')
-
-          echo "Evaluating hosts in parallel: ${hosts[*]}"
-          mkdir -p /tmp/eval-gcroots
-          eval_rc=0
-          "$NEJ" --workers 3 --max-memory-size 4096 \
-            --gc-roots-dir /tmp/eval-gcroots \
-            --flake .#nixosConfigurations \
-            --select "$select_expr" \
-            --check-cache-status --shallow-cache-status \
-            > /tmp/head-eval.jsonl || eval_rc=$?
-
-          if [ -s /tmp/head-eval.jsonl ]; then
-            eval_errs=$(jq -rs 'map(select(.error != null) | "\(.attrPath // [] | join(".")): \(.error)") | join("\n")' /tmp/head-eval.jsonl)
-            if [ -n "$eval_errs" ]; then
-              printf 'Evaluation errors:\n%s\n' "$eval_errs" >&2
-              exit 1
-            fi
-          fi
-          if [ "$eval_rc" -ne 0 ]; then
-            echo "nix-eval-jobs exited with status $eval_rc" >&2
-            exit "$eval_rc"
-          fi
-
-          jq -es --argjson expected "$expected_json" '
-            all(.[]; (.attrPath | type == "array" and length == 1)
-              and (.drvPath | type == "string" and length > 0)
-              and (.outputs.out | type == "string" and length > 0)
-              and (.cacheStatus | IN("cached", "local", "notBuilt")))
-            and ([.[].attrPath[0]] | sort) == $expected
-          ' /tmp/head-eval.jsonl >/dev/null || {
-            echo "Unexpected nix-eval-jobs output schema or host set:" >&2
-            cat /tmp/head-eval.jsonl >&2
-            exit 1
-          }
-
-          build_targets=()
-          {
-            printf '### Build plan\n\n'
-            printf '| Host | Status | Out Path |\n'
-            printf '| --- | --- | --- |\n'
-            for h in "${hosts[@]}"; do
-              row=$(jq -rs --arg h "$h" 'map(select(.attrPath[0] == $h)) | .[0]' /tmp/head-eval.jsonl)
-              drv=$(printf '%s\n' "$row" | jq -r '.drvPath')
-              out=$(printf '%s\n' "$row" | jq -r '.outputs.out')
-              cache_status=$(printf '%s\n' "$row" | jq -r '.cacheStatus')
-              if [ "$FORCE_BUILD" = "true" ]; then
-                build_targets+=("${drv}^out")
-                status="building (forced, was ${cache_status})"
-              elif [ "$cache_status" != "cached" ]; then
-                build_targets+=("${drv}^out")
-                status="building (${cache_status})"
-              else
-                status="cached (skipped)"
-              fi
-              printf '| `%s` | %s | `%s` |\n' "$h" "$status" "$out"
-            done
-            printf '\n'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [ "${#build_targets[@]}" -eq 0 ]; then
-            echo "All evaluated hosts are already cached in binary cache; skipping nix build."
-            exit 0
-          fi
-
+          mapfile -t build_targets < /tmp/build-targets.txt
           /tmp/wait-free-disk.sh
           df -h /
 
@@ -310,6 +110,166 @@ jobs:
           fi
 
       - name: Diff closures, comment on PR, and mark ready
+        if: steps.plan.outputs.fanout != 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          BOT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_READY_TOKEN: ${{ secrets.FLAKE_UPDATE_TOKEN || github.token }}
+        run: bash .github/scripts/diff-closures.sh
+
+      - name: Report remaining disk space
+        if: always()
+        run: df -h /
+
+  build-heavy:
+    name: "Build heavy (${{ matrix.id }}: ${{ matrix.label }})"
+    needs: build
+    if: needs.build.outputs.fanout == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJson(needs.build.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Nix CI
+        id: setup
+        uses: ./.github/actions/setup-nix-ci
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          cachix_name: ${{ env.CACHIX_NAME }}
+          cachix_auth_token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          head_repo: ${{ github.event.pull_request.head.repo.full_name }}
+
+      - name: Build assigned heavy derivations
+        env:
+          WORKER_HOSTS_JSON: ${{ toJson(matrix.hosts) }}
+          WORKER_TARGETS_JSON: ${{ toJson(matrix.targets) }}
+          CAN_PUSH: ${{ steps.setup.outputs.can_push }}
+        run: |
+          if [ "$CAN_PUSH" != "true" ]; then
+            echo "ERROR: build-heavy requires Cachix push permissions." >&2
+            exit 1
+          fi
+
+          mapfile -t worker_hosts < <(jq -r '.[]' <<< "$WORKER_HOSTS_JSON")
+          mapfile -t targets < <(jq -r '.[]' <<< "$WORKER_TARGETS_JSON")
+          if [ "${#worker_hosts[@]}" -eq 0 ] || [ "${#targets[@]}" -eq 0 ]; then
+            echo "ERROR: worker received empty hosts or targets list." >&2
+            exit 1
+          fi
+
+          for h in "${worker_hosts[@]}"; do
+            if ! [[ "$h" =~ ^[A-Za-z0-9._-]+$ ]]; then
+              echo "Invalid worker host name '$h'" >&2
+              exit 1
+            fi
+          done
+
+          nix build --inputs-from . nixpkgs#nix-eval-jobs --out-link /tmp/nej-link
+          NEJ="/tmp/nej-link/bin/nix-eval-jobs"
+
+          wanted_attrset=$(printf '%s\n' "${worker_hosts[@]}" | jq -Rrs 'split("\n") | map(select(length > 0)) | map("\(tojson | gsub("\\$\\{"; "\\${")) = null;") | "{ " + join(" ") + " }"')
+          select_expr="cfgs: builtins.mapAttrs (_: c: c.config.system.build.toplevel) (builtins.intersectAttrs (${wanted_attrset}) cfgs)"
+
+          echo "Instantiating worker host(s): ${worker_hosts[*]}"
+          mkdir -p /tmp/eval-gcroots
+          eval_rc=0
+          "$NEJ" --workers 3 --max-memory-size 4096 \
+            --gc-roots-dir /tmp/eval-gcroots \
+            --flake .#nixosConfigurations \
+            --select "$select_expr" \
+            > /tmp/worker-eval.jsonl || eval_rc=$?
+
+          if [ -s /tmp/worker-eval.jsonl ]; then
+            eval_errs=$(jq -rs 'map(select(.error != null) | "\(.attrPath // [] | join(".")): \(.error)") | join("\n")' /tmp/worker-eval.jsonl)
+            if [ -n "$eval_errs" ]; then
+              printf 'Worker evaluation errors:\n%s\n' "$eval_errs" >&2
+              exit 1
+            fi
+          fi
+          if [ "$eval_rc" -ne 0 ]; then
+            echo "Worker nix-eval-jobs exited with status $eval_rc" >&2
+            exit "$eval_rc"
+          fi
+
+          for target in "${targets[@]}"; do
+            drv="${target%%^*}"
+            if [ ! -f "$drv" ]; then
+              echo "ERROR: expected derivation not found on disk: $drv (target: $target)" >&2
+              exit 1
+            fi
+          done
+
+          /tmp/wait-free-disk.sh
+          df -h /
+
+          echo "Building heavy targets: ${targets[*]}"
+          cachix watch-exec --watch-mode post-build-hook "$CACHIX_NAME" -- \
+            nix build "${targets[@]}" --max-jobs 1 --no-link --keep-going -L
+
+      - name: Report remaining disk space
+        if: always()
+        run: df -h /
+
+  assemble:
+    needs: [build, build-heavy]
+    if: needs.build.outputs.fanout == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Nix CI
+        id: setup
+        uses: ./.github/actions/setup-nix-ci
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          cachix_name: ${{ env.CACHIX_NAME }}
+          cachix_auth_token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          head_repo: ${{ github.event.pull_request.head.repo.full_name }}
+
+      - name: Evaluate and assemble NixOS configurations
+        env:
+          INPUT_HOST: ${{ inputs.host }}
+          FORCE_BUILD: ${{ inputs.force_build || false }}
+          CAN_PUSH: ${{ steps.setup.outputs.can_push }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          bash .github/scripts/eval-hosts.sh
+          if [ ! -s /tmp/build-targets.txt ]; then
+            echo "All evaluated hosts are already cached; skipping nix build."
+            exit 0
+          fi
+
+          mapfile -t build_targets < /tmp/build-targets.txt
+          /tmp/wait-free-disk.sh
+          df -h /
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            link_args=(--out-link /tmp/head-root)
+          else
+            link_args=(--no-link)
+          fi
+
+          echo "Assembling targets: ${build_targets[*]}"
+          if [ "$CAN_PUSH" = "true" ]; then
+            cachix watch-exec --watch-mode post-build-hook "$CACHIX_NAME" -- \
+              nix build "${build_targets[@]}" "${link_args[@]}" --keep-going -L
+          else
+            nix build "${build_targets[@]}" "${link_args[@]}" --keep-going -L
+          fi
+
+      - name: Diff closures, comment on PR, and mark ready
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -318,103 +278,7 @@ jobs:
           REPO_OWNER: ${{ github.repository_owner }}
           BOT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_READY_TOKEN: ${{ secrets.FLAKE_UPDATE_TOKEN || github.token }}
-        run: |
-          trap 'git worktree remove --force /tmp/base 2>/dev/null || true; rm -f /tmp/diff-cur* /tmp/head-root*' EXIT
-          mapfile -t hosts < /tmp/built-hosts.txt
-
-          git fetch --depth=1 origin "$BASE_SHA"
-          git worktree add --detach /tmp/base "$BASE_SHA"
-
-          wanted_attrset=$(jq -Rrs 'split("\n") | map(select(length > 0)) | map("\(tojson | gsub("\\$\\{"; "\\${")) = null;") | "{ " + join(" ") + " }"' /tmp/built-hosts.txt)
-          base_select_expr="cfgs: builtins.mapAttrs (_: c: c.config.system.build.toplevel) (builtins.intersectAttrs (${wanted_attrset}) cfgs)"
-
-          mkdir -p /tmp/base-eval-gcroots
-          base_eval_rc=0
-          "$NEJ" --workers 3 --max-memory-size 4096 \
-            --gc-roots-dir /tmp/base-eval-gcroots \
-            --flake "path:/tmp/base#nixosConfigurations" \
-            --select "$base_select_expr" \
-            > /tmp/base-eval.jsonl || base_eval_rc=$?
-
-          if [ -s /tmp/base-eval.jsonl ]; then
-            base_eval_errs=$(jq -rs 'map(select(.error != null) | "\(.attrPath // [] | join(".")): \(.error)") | join("\n")' /tmp/base-eval.jsonl)
-            if [ -n "$base_eval_errs" ]; then
-              printf 'Base evaluation errors:\n%s\n' "$base_eval_errs" >&2
-              exit 1
-            fi
-          fi
-          if [ "$base_eval_rc" -ne 0 ]; then
-            echo "Base nix-eval-jobs exited with status $base_eval_rc" >&2
-            exit "$base_eval_rc"
-          fi
-
-          if [ -s /tmp/base-eval.jsonl ]; then
-            jq -es '
-              all(.[]; (.attrPath | type == "array" and length == 1)
-                and (.attrPath[0] | type == "string" and length > 0)
-                and (.drvPath | type == "string" and length > 0)
-                and (.outputs.out | type == "string" and length > 0))
-            ' /tmp/base-eval.jsonl >/dev/null || {
-              echo "Unexpected base nix-eval-jobs output schema:" >&2
-              cat /tmp/base-eval.jsonl >&2
-              exit 1
-            }
-          fi
-
-          DIX=""
-          {
-            printf '@%s All NixOS configurations built and cached for `%s`. Marking PR ready for review.\n\n' "$REPO_OWNER" "${HEAD_SHA:0:7}"
-            printf '### Package changes (`dix diff`)\n\n'
-            for h in "${hosts[@]}"; do
-              head_drv=$(jq -rs --arg h "$h" 'map(select(.attrPath[0] == $h)) | .[0].drvPath // ""' /tmp/head-eval.jsonl)
-              head_out=$(jq -rs --arg h "$h" 'map(select(.attrPath[0] == $h)) | .[0].outputs.out // ""' /tmp/head-eval.jsonl)
-              if [ -s /tmp/base-eval.jsonl ]; then
-                base_drv=$(jq -rs --arg h "$h" 'map(select(.attrPath[0] == $h)) | .[0].drvPath // ""' /tmp/base-eval.jsonl)
-                base_out=$(jq -rs --arg h "$h" 'map(select(.attrPath[0] == $h)) | .[0].outputs.out // ""' /tmp/base-eval.jsonl)
-              else
-                base_drv=""
-                base_out=""
-              fi
-
-              if [ -z "$base_out" ]; then
-                printf -- '- **%s**: new host added in this PR.\n\n' "$h"
-                continue
-              fi
-
-              if [ "$base_out" = "$head_out" ]; then
-                diff_out="No package changes."
-              else
-                if [ -z "$DIX" ]; then
-                  /tmp/wait-free-disk.sh
-                  nix build --inputs-from . nixpkgs#dix --out-link /tmp/dix-link
-                  DIX="/tmp/dix-link/bin/dix"
-                fi
-                nix build "${base_drv}^out" "${head_drv}^out" --out-link /tmp/diff-cur --keep-going
-                diff_out=$("$DIX" --color=never diff "$base_out" "$head_out")
-                rm -f /tmp/diff-cur*
-                if [ -z "$diff_out" ]; then
-                  diff_out="No package changes."
-                fi
-              fi
-
-              size_line=$(printf '%s\n' "$diff_out" | grep -E '^SIZE:' | tail -n1 || true)
-              if [ "${#diff_out}" -gt 16000 ]; then
-                diff_out="${diff_out:0:16000}"$'\n... (truncated)'
-              fi
-              if [ -n "$size_line" ]; then
-                printf '<details>\n<summary><strong>%s</strong> — <code>%s</code></summary>\n\n' "$h" "$size_line"
-              else
-                printf '<details>\n<summary><strong>%s</strong></summary>\n\n' "$h"
-              fi
-              printf '```text\n%s\n```\n\n</details>\n\n' "$diff_out"
-            done
-          } > /tmp/pr-comment.md
-
-          GH_TOKEN="$BOT_TOKEN" gh pr comment "$PR_NUMBER" --body-file /tmp/pr-comment.md
-
-          if [ "$(GH_TOKEN="$PR_READY_TOKEN" gh pr view "$PR_NUMBER" --json isDraft -q .isDraft)" = "true" ]; then
-            GH_TOKEN="$PR_READY_TOKEN" gh pr ready "$PR_NUMBER"
-          fi
+        run: bash .github/scripts/diff-closures.sh
 
       - name: Report remaining disk space
         if: always()
