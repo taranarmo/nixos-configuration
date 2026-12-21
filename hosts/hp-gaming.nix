@@ -84,6 +84,11 @@
     package = config.boot.kernelPackages.nvidiaPackages.stable;
   };
   custom.notebook.enable = true;
+  custom.hp-bios-updater = {
+    enable = true;
+    productOid = 32885566;
+    wmiTrigger = true;
+  };
 
   custom.networking.wirelessInterface = "wlo1";
 }

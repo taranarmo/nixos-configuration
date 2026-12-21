@@ -99,7 +99,7 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 - `pass` (Password Store) with OTP and file extensions.
 
 ### HP OmniBook Firmware & Hardware Notes
-- **BIOS & Firmware Updates**: Managed via `custom.hp-bios-updater` in `modules/nixos/hp-bios-updater.nix` (`hp-bios-update` CLI + daily `hp-bios-update-check.timer`). Stages HP SoftPaq payloads onto `/boot/EFI/HP/` with a one-shot `systemd-boot` entry instead of USB flashing. See [`docs/hp-omnibook-bios-updates.md`](docs/hp-omnibook-bios-updates.md).
+- **BIOS & Firmware Updates**: Managed via `custom.hp-bios-updater` in `modules/nixos/hp-bios-updater.nix` (`hp-bios-update` CLI + daily `hp-bios-update-check.timer`). Stages HP SoftPaq payloads onto `/boot/EFI/HP/` with a one-shot `systemd-boot` entry instead of USB flashing. Enabled on `hp-omnibook` (`8E3B`, AMI, `productOid = 2102843521`) and `hp-gaming` (`8741`, Insyde, `productOid = 32885566`). See [`docs/hp-omnibook-bios-updates.md`](docs/hp-omnibook-bios-updates.md).
 - **Hardware & EC Docs**: Additional `8E3B` notes live in [`docs/plan-ec-firmware-inspection-8e3b.md`](docs/plan-ec-firmware-inspection-8e3b.md), [`docs/session-summary-battery-charge-limit.md`](docs/session-summary-battery-charge-limit.md), and [`docs/submitting-hp-wmi-8e3b-upstream.md`](docs/submitting-hp-wmi-8e3b-upstream.md).
 
 ### LLM Agents & Sandbox (`agent-box`)

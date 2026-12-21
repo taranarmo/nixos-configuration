@@ -76,8 +76,35 @@ sudo hp-bios-update clean --all
   1. `7z x` unpacks `spXXXXXX.exe` to extract the inner `HPWINGUIx64.exe` (e.g. `08E3BF14.exe`).
   2. The `@HPU` (`AMI UCORE2` / `H_P_`) container appended to `HPWINGUIx64.exe` is parsed via its `@NAL` index.
   3. Compressed entries are unpacked with `uefi_firmware.efi_compressor.EfiDecompress` (and uncompressed 256-byte signatures where `comp_sz == orig_sz` are sliced directly).
+  - **Insyde support (`hp-gaming`, board `8741`, OID `32885566`):** When HP's API returns `"BIOS-System Firmware"` or a SoftPaq contains an Insyde 7zS SFX (`Protect="yes"` with a 1-bit-left-rotated inner 7z archive), the updater un-rotates the payload, extracts `CrisisFolder/` x64 EFI tools, and unpacks HP's 64-byte-header `.fd`/`.fd01` transition packages into `EFI/HP/BIOS/New/` using the header-embedded filenames (e.g. `08740.bin`/`.sig` and `08740.b01`/`.s01`). Enabling `wmiTrigger = true` adds `acpi_call` and triggers HP's Insyde UEFI updater (`BiosMgmt.efi /U`) directly via `\_SB_.WMID.WMAA` (`cmd=0x02, cmdtype=0x1e`) instead of a `systemd-boot` entry; use `sudo hp-bios-update wmi-check` to test WMI capability read-only.
 - **ESP layout staged on `/boot`:**
   - `/boot/EFI/HP/BIOSUpdate/` — x64 `.efi` updaters (`HpBiosUpdate.efi`, `CryptRSA.efi`, `HpBiosMgmt.efi`, `BiosMgmt.efi`, `HpDevFwUpdate.efi`, `HpCapsuleDecompressApp.efi`) and their `.s*` signatures.
   - `/boot/EFI/HP/BIOS/New/` — `08E3B.bin` and `08E3B.sig` (plus empty `Current/` and `Previous/` directories).
   - `/boot/EFI/HP/DEVFW/` & `/boot/EFI/HP/DEVFW/New/` — `HpDevFwUpdate.{efi,s12}`, `08E3BME0.{bin,sig}`, and `08E3BPD0.{bin,sig}` when present.
   - `/boot/loader/entries/hp-bios-update.conf` & `hp-devfw-update.conf` — `systemd-boot` Type #1 EFI entries.
+
+---
+
+## NVMe SSD Firmware Updates (`hp-gaming`: Samsung SSD 980)
+
+`custom.hp-bios-updater` only handles HP BIOS/ME/PD SoftPaqs, and Samsung does not distribute consumer 980 NVMe firmware via LVFS (`fwupdmgr`).
+
+1. **Check current drive model and firmware revision:**
+   ```bash
+   cat /sys/class/nvme/nvme0/model /sys/class/nvme/nvme0/firmware_rev
+   ```
+   (On `hp-gaming`, upgrading `1B4QFXO7` → `3B4QFXO7` mainly resolves false S.M.A.R.T. critical temperature warnings on Linux and improves stability.)
+
+2. **Back up important data first**, then download Samsung's official bootable firmware ISO from `https://semiconductor.samsung.com/consumer-storage/support/tools/` (*NVMe SSD 980 Firmware*, `3B4QFXO7`).
+
+3. **Put the ISO on a Ventoy USB stick (or flash it directly to a USB drive), boot from USB, and follow the `fumagician` prompts.**
+
+4. **Power-cycle and verify the new revision:**
+   ```bash
+   cat /sys/class/nvme/nvme0/firmware_rev
+   ```
+
+5. **Check LVFS for any remaining supported firmware (e.g. UEFI `dbx`):**
+   ```bash
+   fwupdmgr refresh --force && fwupdmgr get-updates
+   ```

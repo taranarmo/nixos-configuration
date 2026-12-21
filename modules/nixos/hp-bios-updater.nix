@@ -39,10 +39,15 @@ let
       DEFAULT_CC = "${cfg.countryCode}"
       DEFAULT_LC = "${cfg.languageCode}"
       DEFAULT_ESP = "${cfg.espMountPoint}"
+      DEFAULT_WMI_TRIGGER = ${if cfg.wmiTrigger then "True" else "False"}
 
       SEVENZ_BIN = "${pkgs.p7zip}/bin/7z"
       BOOTCTL_BIN = "${pkgs.systemd}/bin/bootctl"
       NOTIFY_SEND_BIN = "${pkgs.libnotify}/bin/notify-send"
+      MODPROBE_BIN = "${pkgs.kmod}/bin/modprobe"
+
+      HP_WMI_BIOS_GUID_PREFIX = "5FB7F034-2C63-45E9-BE91-3D44E2C707E4"
+      ACPI_CALL_PATH = Path("/proc/acpi/call")
 
       USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
       OS_VERSION_URL = "https://support.hp.com/wcc-services/swd-v2/osVersionData"
@@ -108,8 +113,7 @@ let
               return resp.read()
 
 
-      def fetch_cva_metadata(cva_url: str) -> dict:
-          raw = http_request(cva_url, timeout=30).decode("utf-8", errors="replace")
+      def parse_cva_text(raw: str) -> dict:
           section = ""
           sys_ids = []
           sha256 = ""
@@ -161,6 +165,11 @@ let
           }
 
 
+      def fetch_cva_metadata(cva_url: str) -> dict:
+          raw = http_request(cva_url, timeout=30).decode("utf-8", errors="replace")
+          return parse_cva_text(raw)
+
+
       def query_hp_latest_bios(product_oid: int, cc: str, lc: str) -> dict:
           os_url = f"{OS_VERSION_URL}?cc={cc}&lc={lc}&productOid={product_oid}"
           os_data = json.loads(http_request(os_url).decode("utf-8"))
@@ -177,44 +186,46 @@ let
               raise RuntimeError("No OS platforms returned by HP osVersionData API")
 
           os_versions = win_platform.get("osVersions", [])
-          target_os = None
+          preferred_os = []
           for v in os_versions:
               if v.get("name") == "Windows 11":
-                  target_os = v
+                  preferred_os.append(v)
                   break
-          if not target_os:
-              for v in os_versions:
-                  if "Windows 11" in v.get("name", ""):
-                      target_os = v
-                      break
-          if not target_os and os_versions:
-              target_os = os_versions[0]
-          if not target_os:
+          for v in os_versions:
+              if "Windows 11" in v.get("name", "") and v not in preferred_os:
+                  preferred_os.append(v)
+          for v in os_versions:
+              if v not in preferred_os:
+                  preferred_os.append(v)
+          if not preferred_os:
               raise RuntimeError("No OS versions returned by HP osVersionData API")
 
-          payload = json.dumps({
-              "lc": lc,
-              "cc": cc,
-              "osTMSId": target_os["id"],
-              "osName": win_platform["name"],
-              "osVersion": target_os["name"],
-              "platformId": target_os["id"],
-              "productSeriesOid": product_oid,
-              "productNumberOid": product_oid,
-          }).encode("utf-8")
-
-          details_data = json.loads(
-              http_request(
-                  DRIVER_DETAILS_URL,
-                  data=payload,
-                  headers={"Content-Type": "application/json"},
-              ).decode("utf-8")
-          )
-          software_types = details_data.get("data", {}).get("softwareTypes", [])
           bios_entries = []
-          for st in software_types:
-              if st.get("accordionNameEn") == "BIOS":
-                  bios_entries.extend(st.get("softwareDriversList", []))
+          for target_os in preferred_os:
+              payload = json.dumps({
+                  "lc": lc,
+                  "cc": cc,
+                  "osTMSId": target_os["id"],
+                  "osName": win_platform["name"],
+                  "osVersion": target_os["name"],
+                  "platformId": target_os["id"],
+                  "productSeriesOid": product_oid,
+                  "productNumberOid": product_oid,
+              }).encode("utf-8")
+
+              details_data = json.loads(
+                  http_request(
+                      DRIVER_DETAILS_URL,
+                      data=payload,
+                      headers={"Content-Type": "application/json"},
+                  ).decode("utf-8")
+              )
+              software_types = details_data.get("data", {}).get("softwareTypes", [])
+              for st in software_types:
+                  if st.get("accordionNameEn") in ("BIOS", "BIOS-System Firmware"):
+                      bios_entries.extend(st.get("softwareDriversList", []))
+              if bios_entries:
+                  break
           if not bios_entries:
               raise RuntimeError("No BIOS entry found in HP driverDetails response")
 
@@ -424,6 +435,142 @@ let
           return extracted
 
 
+      ROR1_TABLE = bytes(((b >> 1) | ((b & 1) << 7)) for b in range(256))
+      HP_FD_MAGIC = b"\xef\xcd\xab\x89\x67\x45\x23\x01"
+      FD_NAME_RE = re.compile(r"^.+\.fd([0-9]{2})?$", re.IGNORECASE)
+
+
+      def find_insyde_sfx_payload(data: bytes) -> bytes | None:
+          cfg_start = data.find(b";!@Install@!UTF-8!")
+          if cfg_start == -1:
+              return None
+          cfg_end_marker = b";!@InstallEnd@!"
+          cfg_end = data.find(cfg_end_marker, cfg_start)
+          if cfg_end == -1:
+              return None
+          cfg_text = data[cfg_start:cfg_end].decode("utf-8", errors="replace")
+          payload = data[cfg_end + len(cfg_end_marker) :].lstrip(b"\r\n")
+          if 'Protect="yes"' in cfg_text or payload[:6] == b"\x6e\xf4\x79\x5f\x4e\x38":
+              payload = payload.translate(ROR1_TABLE)
+          if payload.startswith(b"7z\xbc\xaf\x27\x1c"):
+              return payload
+          return None
+
+
+      def extract_hp_fd_package(fd_path: Path, out_dir: Path) -> list[tuple[str, Path]]:
+          data = fd_path.read_bytes()
+          if len(data) < 0x40 or data[0x18:0x20] != HP_FD_MAGIC:
+              raise RuntimeError(f"Invalid HP BIOS package header in {fd_path.name}")
+          hdr_size, bios_size, sha1_size = struct.unpack("<III", data[0:12])
+          ver_tag = data[0x0c:0x0e]
+          sha256_size = struct.unpack("<I", data[0x10:0x14])[0]
+          if hdr_size < 0x40 or bios_size == 0 or hdr_size + bios_size + sha1_size + sha256_size > len(data):
+              raise RuntimeError(
+                  f"Invalid HP BIOS package dimensions in {fd_path.name}: "
+                  f"hdr={hdr_size:#x} bios={bios_size:#x} sha1={sha1_size:#x} sha256={sha256_size:#x} len={len(data):#x}"
+              )
+
+          bios_off = hdr_size
+          sha1_off = bios_off + bios_size
+          sha256_off = sha1_off + sha1_size
+          bios_bytes = data[bios_off:sha1_off]
+          sha1_bytes = data[sha1_off:sha256_off]
+          sha256_bytes = data[sha256_off : sha256_off + sha256_size]
+
+          written: list[tuple[str, Path]] = []
+
+          def write_entry(fname: str, content: bytes) -> None:
+              dest = out_dir / fname
+              dest.write_bytes(content)
+              written.append((fname, dest))
+
+          if ver_tag == b"03":
+              bin_name = data[0x20:0x30].split(b"\x00", 1)[0].decode("ascii", errors="strict").strip()
+              sig_name = data[0x30:0x40].split(b"\x00", 1)[0].decode("ascii", errors="strict").strip()
+              if not bin_name or Path(bin_name).name != bin_name:
+                  raise RuntimeError(f"Invalid embedded BIOS filename {bin_name!r} in {fd_path.name}")
+              if not sig_name or Path(sig_name).name != sig_name:
+                  raise RuntimeError(f"Invalid embedded signature filename {sig_name!r} in {fd_path.name}")
+
+              write_entry(bin_name, bios_bytes)
+              if sha1_size > 0:
+                  write_entry(sig_name, sha1_bytes)
+                  if sha256_size > 0:
+                      write_entry(f"{Path(bin_name).stem}.s12", sha256_bytes)
+              elif sha256_size > 0:
+                  write_entry(sig_name, sha256_bytes)
+          else:
+              stem = fd_path.stem.upper()
+              write_entry(f"{stem}.bin", bios_bytes)
+              if sha1_size > 0:
+                  write_entry(f"{stem}.sig", sha1_bytes)
+              if sha256_size > 0:
+                  write_entry(f"{stem}.s12", sha256_bytes)
+
+          return written
+
+
+      def extract_insyde_sfx(exe_path: Path, payload: bytes, work_dir: Path) -> dict:
+          inner_7z = work_dir / "insyde_inner.7z"
+          inner_7z.write_bytes(payload)
+          insyde_dir = work_dir / "insyde"
+          insyde_dir.mkdir(parents=True, exist_ok=True)
+          proc = subprocess.run(
+              [SEVENZ_BIN, "x", "-y", f"-o{insyde_dir}", str(inner_7z)],
+              capture_output=True,
+              text=True,
+          )
+          if proc.returncode != 0:
+              raise RuntimeError(f"7z extraction of Insyde payload failed: {proc.stderr or proc.stdout}")
+
+          fd_candidates = sorted(
+              (p for p in insyde_dir.iterdir() if p.is_file() and FD_NAME_RE.match(p.name)),
+              key=lambda p: p.name.lower(),
+          )
+          if not fd_candidates:
+              fd_candidates = sorted(
+                  (p for p in insyde_dir.rglob("*") if p.is_file() and FD_NAME_RE.match(p.name)),
+                  key=lambda p: p.name.lower(),
+              )
+
+          fd_out_dir = work_dir / "fd_bios"
+          fd_out_dir.mkdir(parents=True, exist_ok=True)
+          bios_files: list[tuple[str, Path]] = []
+          for fd_path in fd_candidates:
+              if fd_path.stat().st_size >= 0x40 and fd_path.read_bytes()[0x18:0x20] == HP_FD_MAGIC:
+                  bios_files.extend(extract_hp_fd_package(fd_path, fd_out_dir))
+
+          if not bios_files:
+              raise RuntimeError(f"No valid HP .fd BIOS package found inside {exe_path.name}")
+
+          extracted: dict = {
+              "_FORMAT": "insyde",
+              "_BIOS_FILES": bios_files,
+              "_DEVFW_HELPERS": {},
+          }
+
+          # Prefer CrisisFolder/ for BIOSUpdate EFI tools if present
+          crisis_dir = next((p for p in insyde_dir.iterdir() if p.is_dir() and p.name.lower() == "crisisfolder"), None)
+          updater_root = crisis_dir if crisis_dir else insyde_dir
+          for fpath in sorted(updater_root.rglob("*")):
+              if not fpath.is_file():
+                  continue
+              if fpath.suffix.lower() in {".efi", ".s09", ".s12", ".s14", ".s23"}:
+                  # Skip DEVFW-only helpers when scanning the whole tree
+                  if not crisis_dir and "devfw" in fpath.name.lower():
+                      extracted["_DEVFW_HELPERS"][fpath.name] = fpath
+                      continue
+                  extracted[fpath.name] = fpath
+
+          devfw_dir = next((p for p in insyde_dir.iterdir() if p.is_dir() and p.name.lower() == "devfw"), None)
+          if devfw_dir:
+              for fpath in sorted(devfw_dir.iterdir()):
+                  if fpath.is_file() and fpath.stem.lower() in ("hpdevfwupdate", "devfwupdate"):
+                      extracted["_DEVFW_HELPERS"][fpath.name] = fpath
+
+          return extracted
+
+
       def unpack_softpaq(softpaq_path: Path, work_dir: Path) -> tuple[dict, str]:
           extract_dir = work_dir / "7z"
           extract_dir.mkdir(parents=True, exist_ok=True)
@@ -435,16 +582,26 @@ let
           if proc.returncode != 0:
               raise RuntimeError(f"7z extraction failed: {proc.stderr or proc.stdout}")
 
+          exe_candidates = sorted(extract_dir.rglob("*.exe"))
           hpu_dir = work_dir / "hpu"
           hpu_dir.mkdir(parents=True, exist_ok=True)
 
-          for candidate in sorted(extract_dir.rglob("*.exe")):
+          for candidate in exe_candidates:
               if find_hpu_offset(candidate.read_bytes()) != -1:
                   m = re.search(r"F\.?([0-9]+)", candidate.stem, re.IGNORECASE)
                   ver_hint = f"F.{m.group(1)}" if m else candidate.stem
-                  return extract_hpu_container(candidate, hpu_dir), ver_hint
+                  extracted = extract_hpu_container(candidate, hpu_dir)
+                  extracted["_FORMAT"] = "hpu"
+                  return extracted, ver_hint
 
-          raise RuntimeError(f"No @HPU BIOS payload found inside {softpaq_path.name}")
+          for candidate in exe_candidates:
+              payload = find_insyde_sfx_payload(candidate.read_bytes())
+              if payload is not None:
+                  m = re.search(r"F\.?([0-9]+)", candidate.stem, re.IGNORECASE)
+                  ver_hint = f"F.{m.group(1)}" if m else candidate.stem
+                  return extract_insyde_sfx(candidate, payload, work_dir), ver_hint
+
+          raise RuntimeError(f"No @HPU or Insyde 7zS BIOS payload found inside {softpaq_path.name}")
 
 
       def verify_file_hashes(path: Path, expected_sha256: str = "", expected_md5: str = "") -> None:
@@ -505,6 +662,15 @@ let
                   softpaq_path = Path(args.softpaq)
                   if not softpaq_path.is_file():
                       raise RuntimeError(f"SoftPaq file not found: {softpaq_path}")
+                  local_cva = softpaq_path.with_suffix(".cva")
+                  if local_cva.is_file():
+                      cva = parse_cva_text(local_cva.read_text(encoding="utf-8", errors="replace"))
+                      sys_ids = cva.get("sysIds") or []
+                      if sys_ids and board_id not in sys_ids and not args.force:
+                          raise RuntimeError(
+                              f"Board {board_id} is not listed in {local_cva.name} SysIds ({', '.join(sys_ids)}); "
+                              "pass --force to override"
+                          )
               else:
                   print("Querying HP support catalog for latest BIOS...")
                   info = query_hp_latest_bios(args.product_oid, args.cc, args.lc)
@@ -533,14 +699,22 @@ let
               if not version_label:
                   version_label = ver_hint
 
-              bios_bin = f"{board_id}.bin"
-              bios_sig = f"{board_id}.sig"
-              if bios_bin not in extracted or bios_sig not in extracted:
-                  available_bins = sorted(k for k in extracted if k.endswith(".bin"))
-                  raise RuntimeError(
-                      f"BIOS payload for board {board_id} ({bios_bin}/{bios_sig}) not found; "
-                      f"found: {', '.join(available_bins)}"
-                  )
+              fmt = extracted.get("_FORMAT", "hpu")
+              staged_bios_files: list[tuple[str, Path]] = []
+              if fmt == "insyde":
+                  staged_bios_files = list(extracted.get("_BIOS_FILES") or [])
+                  if not staged_bios_files:
+                      raise RuntimeError("No BIOS images extracted from Insyde SoftPaq")
+              else:
+                  bios_bin = f"{board_id}.bin"
+                  bios_sig = f"{board_id}.sig"
+                  if bios_bin not in extracted or bios_sig not in extracted:
+                      available_bins = sorted(k for k in extracted if k.endswith(".bin"))
+                      raise RuntimeError(
+                          f"BIOS payload for board {board_id} ({bios_bin}/{bios_sig}) not found; "
+                          f"found: {', '.join(available_bins)}"
+                      )
+                  staged_bios_files = [(bios_bin, extracted[bios_bin]), (bios_sig, extracted[bios_sig])]
 
               hp_dir = esp / "EFI" / "HP"
               bios_update_dir = hp_dir / "BIOSUpdate"
@@ -553,6 +727,13 @@ let
               for d in (bios_update_dir, bios_new_dir, bios_cur_dir, bios_prev_dir):
                   d.mkdir(parents=True, exist_ok=True)
 
+              # Clear any stale files in BIOS/New before staging the new payload
+              for old_item in bios_new_dir.iterdir():
+                  if old_item.is_dir():
+                      shutil.rmtree(old_item)
+                  else:
+                      old_item.unlink()
+
               # Stage x64 UEFI updaters and signatures (skip amigendrv64.sys and 32-bit binaries)
               updater_exts = {".efi", ".s09", ".s12", ".s14", ".s23"}
               staged_updaters = []
@@ -564,42 +745,43 @@ let
                       continue
                   if "32" in p.stem:
                       continue
+                  if fmt == "insyde" and p.stem.lower() in ("hpdevfwupdate", "devfwupdate"):
+                      continue
                   shutil.copy2(fpath, bios_update_dir / fname)
                   staged_updaters.append(fname)
 
               if "HpBiosUpdate.efi" not in staged_updaters:
                   raise RuntimeError("HpBiosUpdate.efi was not found in SoftPaq")
 
-              # Stage BIOS image + signature for this board only
-              shutil.copy2(extracted[bios_bin], bios_new_dir / bios_bin)
-              shutil.copy2(extracted[bios_sig], bios_new_dir / bios_sig)
+              # Stage BIOS image(s) and signature(s)
+              for fname, fpath in staged_bios_files:
+                  shutil.copy2(fpath, bios_new_dir / fname)
 
               # Stage device firmware (Intel ME, USB-C PD) for this board if present
+              bios_names = {fname for fname, _ in staged_bios_files}
               devfw_files = []
               for fname, fpath in sorted(extracted.items()):
-                  if fname.startswith("_") or fname in (bios_bin, bios_sig):
+                  if fname.startswith("_") or fname in bios_names:
                       continue
                   if fname.startswith(board_id) and Path(fname).suffix.lower() in (".bin", ".sig"):
                       devfw_files.append((fname, fpath))
 
               if devfw_files:
                   devfw_new_dir.mkdir(parents=True, exist_ok=True)
-                  for helper in ("HpDevFwUpdate.efi", "HpDevFwUpdate.s12"):
-                      if helper in extracted:
-                          shutil.copy2(extracted[helper], devfw_dir / helper)
+                  devfw_helpers = extracted.get("_DEVFW_HELPERS") or {}
+                  for helper in ("HpDevFwUpdate.efi", "HpDevFwUpdate.s12", "DevFwUpdate.efi", "DevFwUpdate.s12"):
+                      src = devfw_helpers.get(helper) or extracted.get(helper)
+                      if src is not None:
+                          shutil.copy2(src, devfw_dir / helper)
                   for fname, fpath in devfw_files:
                       shutil.copy2(fpath, devfw_new_dir / fname)
 
-              # Write systemd-boot entries
+              # Write boot entries / arm trigger
               entries_dir = esp / "loader" / "entries"
               entries_dir.mkdir(parents=True, exist_ok=True)
 
               bios_entry = entries_dir / "hp-bios-update.conf"
-              bios_entry.write_text(
-                  f"title HP BIOS Update ({version_label})\n"
-                  "efi /EFI/HP/BIOSUpdate/HpBiosUpdate.efi\n",
-                  encoding="utf-8",
-              )
+              use_wmi_trigger = args.wmi_trigger
 
               devfw_entry = entries_dir / "hp-devfw-update.conf"
               if devfw_files and (devfw_dir / "HpDevFwUpdate.efi").exists():
@@ -612,28 +794,141 @@ let
                   devfw_entry.unlink()
 
               oneshot_set = False
-              if not args.no_oneshot and os.path.realpath(esp) == os.path.realpath(DEFAULT_ESP):
-                  subprocess.run([BOOTCTL_BIN, "set-oneshot", "hp-bios-update.conf"], check=True)
-                  oneshot_set = True
+              wmi_armed = False
+              is_live_esp = os.path.realpath(esp) == os.path.realpath(DEFAULT_ESP)
 
-              print(f"Staged BIOS {version_label} for board {board_id} onto {esp}:")
-              print(f"  BIOS payload:    {bios_new_dir / bios_bin} ({extracted[bios_bin].stat().st_size} bytes)")
-              print(f"  BIOS signature:  {bios_new_dir / bios_sig}")
+              if use_wmi_trigger:
+                  if bios_entry.exists():
+                      bios_entry.unlink()
+                      print(f"Removed stale boot entry: {bios_entry}")
+                  if not args.no_oneshot and is_live_esp:
+                      hp_wmi_trigger_uefi_update()
+                      wmi_armed = True
+              else:
+                  bios_entry.write_text(
+                      f"title HP BIOS Update ({version_label})\n"
+                      "efi /EFI/HP/BIOSUpdate/HpBiosUpdate.efi\n",
+                      encoding="utf-8",
+                  )
+                  if not args.no_oneshot and is_live_esp:
+                      subprocess.run([BOOTCTL_BIN, "set-oneshot", "hp-bios-update.conf"], check=True)
+                      oneshot_set = True
+
+              print(f"Staged BIOS {version_label} ({fmt}) for board {board_id} onto {esp}:")
+              for fname, fpath in staged_bios_files:
+                  print(f"  BIOS file:       {bios_new_dir / fname} ({fpath.stat().st_size} bytes)")
+              has_transition = any(Path(fname).suffix.lower() == ".b01" for fname, _ in staged_bios_files)
+              if has_transition:
+                  print("  Note:            Transition image (.b01) detected; UEFI flasher may perform a multi-stage update across reboots.")
               if devfw_files:
                   print(f"  Device firmware: {', '.join(fn for fn, _ in devfw_files)}")
-              print(f"  Boot entry:      {bios_entry}")
-              if oneshot_set:
-                  print("  One-shot boot:   hp-bios-update.conf armed for next reboot")
+              if use_wmi_trigger:
+                  if wmi_armed:
+                      print("  Trigger:         HP WMI UEFI BIOS Update armed for next reboot (BiosMgmt.efi /U)")
+                  else:
+                      print("  Trigger:         not armed (--no-oneshot or custom --esp)")
+                  print("")
+                  print("Next steps:")
+                  print("  1. Ensure AC power is plugged in, then run: reboot")
+                  print("  2. HP firmware will intercept boot before systemd-boot and run BiosMgmt.efi automatically.")
+                  if has_transition:
+                      print("     (May reboot multiple times for the transition image -> target BIOS.)")
+                  print("  3. Clean up staged ESP files afterward: sudo hp-bios-update clean")
               else:
-                  print("  One-shot boot:   not armed (--no-oneshot or custom --esp)")
-              print("")
-              print("Next steps:")
-              print("  1. Ensure AC power is plugged in, then run: reboot")
-              print("  2. Fallback if one-shot entry is skipped: tap Esc -> F2 -> Firmware Management -> BIOS Update")
-              if devfw_files:
-                  print("  3. After BIOS boots back into Linux, optionally update ME/PD: sudo hp-bios-update devfw && reboot")
-              print("  4. Clean up staged ESP files afterward: sudo hp-bios-update clean")
+                  print(f"  Boot entry:      {bios_entry}")
+                  if oneshot_set:
+                      print("  One-shot boot:   hp-bios-update.conf armed for next reboot")
+                  else:
+                      print("  One-shot boot:   not armed (--no-oneshot or custom --esp)")
+                  print("")
+                  print("Next steps:")
+                  print("  1. Ensure AC power is plugged in, then run: reboot")
+                  print("  2. Fallback if one-shot entry is skipped: tap Esc -> F2 -> Firmware Management -> BIOS Update")
+                  if devfw_files:
+                      print("  3. After BIOS boots back into Linux, optionally update ME/PD: sudo hp-bios-update devfw && reboot")
+                  print("  4. Clean up staged ESP files afterward: sudo hp-bios-update clean")
 
+          return 0
+
+
+      def find_hp_wmi_acpi_method() -> str:
+          wmi_dir = Path("/sys/bus/wmi/devices")
+          if wmi_dir.exists():
+              for entry in sorted(wmi_dir.iterdir()):
+                  if entry.name.upper().startswith(HP_WMI_BIOS_GUID_PREFIX):
+                      fw_path = read_sysfs(entry / "firmware_node" / "path")
+                      obj_id = read_sysfs(entry / "object_id")
+                      if fw_path and obj_id:
+                          return f"{fw_path}.WM{obj_id}"
+          return r"\_SB.WMID.WMAA"
+
+
+      def ensure_acpi_call() -> None:
+          if ACPI_CALL_PATH.exists():
+              return
+          proc = subprocess.run([MODPROBE_BIN, "acpi_call"], capture_output=True, text=True)
+          if proc.returncode != 0 or not ACPI_CALL_PATH.exists():
+              detail = (proc.stderr or proc.stdout).strip()
+              raise RuntimeError(
+                  f"Could not load acpi_call kernel module ({detail or 'missing /proc/acpi/call'}). "
+                  "Ensure custom.hp-bios-updater.wmiTrigger = true is enabled; if you just ran "
+                  "nixos-rebuild switch across a kernel update, reboot once into the new kernel first."
+              )
+
+
+      def hp_wmi_call(command: int, command_type: int, data: bytes = b"", method_id: int = 3) -> tuple[int, bytes]:
+          if os.geteuid() != 0:
+              raise RuntimeError("Root privileges required for HP WMI ACPI calls; re-run with sudo.")
+          ensure_acpi_call()
+          method_path = find_hp_wmi_acpi_method()
+          # ACPICA rejects CreateField(..., 0x80, 0, ...) with AE_AML_OPERAND_VALUE;
+          # pad empty payloads to 4 zero bytes (DASI >= 4) to match hp-wmi.c.
+          payload_data = data if data else b"\x00\x00\x00\x00"
+          in_buf = struct.pack("<4sIII", b"SECU", command, command_type, len(payload_data)) + payload_data
+          call_str = f"{method_path} 0 {method_id} b{in_buf.hex()}"
+          ACPI_CALL_PATH.write_bytes(call_str.encode("ascii"))
+          raw = ACPI_CALL_PATH.read_bytes().split(b"\x00", 1)[0].decode("ascii", errors="replace").strip()
+          if raw.startswith("Error:"):
+              raise RuntimeError(f"ACPI WMI call failed: {raw}")
+          if not raw.startswith("{"):
+              raise RuntimeError(f"Unexpected ACPI WMI response format: {raw!r}")
+          # acpi_call truncates long buffers at 256 bytes in /proc/acpi/call,
+          # so the trailing '}' may be cut off for method 3 (136-byte reply).
+          resp_bytes = bytes(int(tok, 16) for tok in re.findall(r"0x[0-9a-fA-F]+", raw))
+          if len(resp_bytes) < 8:
+              raise RuntimeError(f"Short ACPI WMI response ({len(resp_bytes)} bytes): {raw!r}")
+          _sigpass, ret_code = struct.unpack("<II", resp_bytes[:8])
+          return ret_code, resp_bytes[8:]
+
+
+      def hp_wmi_query_uefi_cap() -> tuple[bool, bool, int]:
+          ret_code, out_data = hp_wmi_call(command=0x01, command_type=0x0D, data=b"", method_id=3)
+          if ret_code != 0:
+              raise RuntimeError(f"HP WMI UEFI capability query returned error {ret_code:#x}")
+          if len(out_data) < 1:
+              raise RuntimeError("HP WMI UEFI capability query returned empty payload")
+          flags = out_data[0]
+          return bool(flags & 0x02), bool(flags & 0x10), flags
+
+
+      def hp_wmi_trigger_uefi_update() -> None:
+          _efi_supported, efi_update_supported, flags = hp_wmi_query_uefi_cap()
+          if not efi_update_supported:
+              raise RuntimeError(
+                  f"Firmware reports BIOS EFI Update Supported: No (flags={flags:#04x}); aborting WMI trigger."
+              )
+          ret_code, _ = hp_wmi_call(command=0x02, command_type=0x1E, data=b"\x01\x00\x00\x00", method_id=1)
+          if ret_code != 0:
+              raise RuntimeError(f"HP WMI UEFI update trigger returned error {ret_code:#x}")
+
+
+      def cmd_wmi_check(_args: argparse.Namespace) -> int:
+          method_path = find_hp_wmi_acpi_method()
+          efi_supported, efi_update_supported, flags = hp_wmi_query_uefi_cap()
+          print(f"ACPI Method:               {method_path}")
+          print(f"Raw Capability Flags:      {flags:#04x}")
+          print(f"BIOS EFI Supported:        {'Yes' if efi_supported else 'No'}")
+          print(f"BIOS EFI Update Supported: {'Yes' if efi_update_supported else 'No'}")
           return 0
 
 
@@ -692,12 +987,20 @@ let
               p_stage = sub.add_parser(name, help="Download/extract SoftPaq and stage BIOS update onto ESP")
               p_stage.add_argument("softpaq", nargs="?", help="Optional local SoftPaq .exe path (downloads latest if omitted)")
               p_stage.add_argument("--esp", default=DEFAULT_ESP, help=f"ESP mount point (default: {DEFAULT_ESP})")
-              p_stage.add_argument("--no-oneshot", action="store_true", help="Do not run bootctl set-oneshot")
+              p_stage.add_argument("--no-oneshot", action="store_true", help="Do not arm bootctl set-oneshot or HP WMI update trigger")
+              p_stage.add_argument(
+                  "--wmi-trigger",
+                  action=argparse.BooleanOptionalAction,
+                  default=DEFAULT_WMI_TRIGGER,
+                  help="Arm HP Insyde UEFI update via WMI (acpi_call) instead of creating a systemd-boot entry",
+              )
               p_stage.add_argument("--board", help="Override DMI board ID (e.g. 8E3B)")
               p_stage.add_argument("--force", action="store_true", help="Bypass CVA SysId board check")
               p_stage.add_argument("--product-oid", type=int, default=DEFAULT_PRODUCT_OID)
               p_stage.add_argument("--cc", default=DEFAULT_CC)
               p_stage.add_argument("--lc", default=DEFAULT_LC)
+
+          sub.add_parser("wmi-check", help="Read-only check of HP WMI UEFI BIOS update capability via acpi_call")
 
           p_devfw = sub.add_parser("devfw", help="Arm one-shot boot into staged HP Device Firmware (ME/PD) updater")
           p_devfw.add_argument("--esp", default=DEFAULT_ESP)
@@ -712,6 +1015,8 @@ let
                   return cmd_check(args)
               if args.command in ("stage", "install"):
                   return cmd_stage(args)
+              if args.command == "wmi-check":
+                  return cmd_wmi_check(args)
               if args.command == "devfw":
                   return cmd_devfw(args)
               if args.command == "clean":
@@ -759,10 +1064,17 @@ in
       default = "daily";
       description = "Systemd OnCalendar schedule for periodic BIOS update checks.";
     };
+
+    wmiTrigger = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Trigger HP Insyde UEFI BIOS update via HP WMI (acpi_call -> WMAA cmd 0x02/0x1e) instead of a systemd-boot one-shot entry.";
+    };
   };
 
   config = mkIf cfg.enable {
     environment.systemPackages = [ hpBiosUpdate ];
+    boot.extraModulePackages = mkIf cfg.wmiTrigger [ config.boot.kernelPackages.acpi_call ];
 
     systemd.user.services.hp-bios-update-check = {
       description = "Check for HP BIOS updates";
