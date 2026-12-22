@@ -13,9 +13,11 @@ The configuration is Flake-based. Use `nixos-rebuild` to apply changes.
 - **Build specific output:** `nix build .#nixosConfigurations.<host>.config.system.build.toplevel`
 
 ### Update
-- **Update all flake inputs:** `nix flake update`
-- **Update to latest cached nixpkgs:** `./update-to-latest-cached-nixpkgs.sh`
-  *This script fetches the latest revision from the nixos-unstable channel that has passed binary cache checks, avoiding long local recompilations.*
+- **Update all inputs:** `tack update`
+- **Preview upstream drift:** `tack look`
+- **Add/remove a temporary patch on a pin:** `tack patch add <pin> <url>` / `tack patch rm <pin> <url>`
+- **Materialize patched pins into the Nix store:** `tack materialize` (or `nix-build .tack -A _patched`)
+- **Legacy helper script (nixpkgs channel check):** `./update-to-latest-cached-nixpkgs.sh`
 
 ### Lint & Format
 - **Format all Nix files:** `nixfmt .` or `nixfmt-tree .`
@@ -32,7 +34,7 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 
 ### General Principles
 - **Modularity:** Keep files small and focused. Use `imports` extensively to compose configurations.
-- **Reproducibility:** All dependencies should be managed via `flake.nix` inputs.
+- **Reproducibility:** All dependencies should be managed via `tack` pins in `.tack/pins.toml` (locked in `.tack/pins.lock.json`).
 - **Declarative:** Prefer declarative options over `extraConfig` or shell scripts where possible.
 - **Theming:** Use `stylix` and `catppuccin` for system-wide and application-specific theming (Mocha flavor).
 
@@ -61,7 +63,9 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 ## 3. Project Structure & Module Layout
 
 ### Key Files
-- `flake.nix`: The source of truth. Defines inputs and system outputs.
+- `.tack/pins.toml` & `.tack/pins.lock.json`: The source of truth for external inputs and patches (managed by `tack`).
+- `default.nix`: Main NixOS/CI entry point importing inputs from `./.tack`.
+- `flake.nix`: Thin compatibility shim delegating to `default.nix` so flake-based tools (`nh`, `nixos-rebuild --flake`, CI) continue to work.
 - `configuration.nix`: The entry point for shared NixOS configuration.
 - `home/home.nix`: The entry point for shared Home Manager configuration.
 - `caches.nix`: Global binary cache settings (imports all caches from `caches/`).
@@ -115,7 +119,7 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 ### Before Making Changes
 1. **Identify Target:** Determine if the change is system-wide (NixOS) or user-specific (Home Manager).
 2. **Locate Module:** Find the most relevant module or create a new one if it's a distinct feature.
-3. **Check Inputs:** Verify if any new flake inputs are required (update `flake.nix` if so).
+3. **Check Inputs:** Verify if any new `tack` pins are required (edit `.tack/pins.toml` or run `tack add`). If a pin has patches, make sure `.tack/patches/` and `.tack/diffs/` are `git add`-ed (required for pure flake evaluation) and run `tack materialize` (or `nix-build .tack -A _patched`) on machines that do not yet have the patched store path.
 
 ### Applying Changes
 1. Edit the relevant `.nix` file.

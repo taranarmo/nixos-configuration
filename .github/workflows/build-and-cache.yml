@@ -174,7 +174,8 @@ jobs:
             fi
           done
 
-          nix build --inputs-from . nixpkgs#nix-eval-jobs --out-link /tmp/nej-link
+          bash .github/scripts/materialize-tack.sh . /tmp/tack-patched
+          nix build .#ci.nix-eval-jobs --out-link /tmp/nej-link
           NEJ="/tmp/nej-link/bin/nix-eval-jobs"
 
           wanted_attrset=$(printf '%s\n' "${worker_hosts[@]}" | jq -Rrs 'split("\n") | map(select(length > 0)) | map("\(tojson | gsub("\\$\\{"; "\\${")) = null;") | "{ " + join(" ") + " }"')

@@ -76,6 +76,10 @@ runs:
         nohup /tmp/free-disk.sh </dev/null >/tmp/free-disk.log 2>&1 &
         exec 9>&-
 
+    - name: Allow unprivileged user namespaces
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null || true
+
     - name: Install Nix
       uses: cachix/install-nix-action@v32
       with:
@@ -127,32 +131,54 @@ runs:
         import os, pathlib, re
         from urllib.parse import parse_qs, urlsplit
 
-        conf = pathlib.Path(os.environ["HOME"]) / ".config" / "nix" / "nix.conf"
-        if conf.is_file():
-            out = []
-            all_subs = []
-            all_keys = []
-            sub_re = re.compile(r"^\s*(?:extra-)?substituters\s*=\s*(.*)$")
-            key_re = re.compile(r"^\s*(?:extra-)?trusted-public-keys\s*=\s*(.*)$")
-            nixos_key = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-            for line in conf.read_text().splitlines():
+        sub_re = re.compile(r"^\s*(?:extra-)?substituters\s*=\s*(.*)$")
+        key_re = re.compile(r"^\s*(?:extra-)?trusted-public-keys\s*=\s*(.*)$")
+        nixos_key = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
+
+        def base_url(tok: str) -> str:
+            parts = urlsplit(tok)
+            return f"{parts.scheme}://{parts.netloc}{parts.path}".rstrip("/")
+
+        sys_subs = {"https://cache.nixos.org"}
+        sys_keys = {nixos_key}
+        sys_conf = pathlib.Path(os.environ.get("SYSTEM_NIX_CONF", "/etc/nix/nix.conf"))
+        if sys_conf.is_file():
+            for line in sys_conf.read_text().splitlines():
                 m = sub_re.match(line)
                 if m:
                     for tok in m.group(1).split():
-                        parts = urlsplit(tok)
-                        base = f"{parts.scheme}://{parts.netloc}{parts.path}".rstrip("/")
-                        if base == "https://cache.nixos.org":
-                            continue
-                        if not parse_qs(parts.query).get("priority"):
-                            sep = "&" if "?" in tok else "?"
-                            tok = f"{tok}{sep}priority=4"
-                        if tok not in all_subs:
-                            all_subs.append(tok)
+                        sys_subs.add(base_url(tok))
                     continue
                 m = key_re.match(line)
                 if m:
                     for tok in m.group(1).split():
-                        if tok != nixos_key and tok not in all_keys:
+                        sys_keys.add(tok)
+
+        conf = pathlib.Path(os.environ["HOME"]) / ".config" / "nix" / "nix.conf"
+        if conf.is_file():
+            out = []
+            seen_subs = set(sys_subs)
+            seen_keys = set(sys_keys)
+            all_subs = []
+            all_keys = []
+            for line in conf.read_text().splitlines():
+                m = sub_re.match(line)
+                if m:
+                    for tok in m.group(1).split():
+                        base = base_url(tok)
+                        if base in seen_subs:
+                            continue
+                        if not parse_qs(urlsplit(tok).query).get("priority"):
+                            sep = "&" if "?" in tok else "?"
+                            tok = f"{tok}{sep}priority=4"
+                        seen_subs.add(base)
+                        all_subs.append(tok)
+                    continue
+                m = key_re.match(line)
+                if m:
+                    for tok in m.group(1).split():
+                        if tok not in seen_keys:
+                            seen_keys.add(tok)
                             all_keys.append(tok)
                     continue
                 out.append(line)
@@ -170,15 +196,26 @@ runs:
 
         ACTIVE_SUBS="$active_subs" ACTIVE_KEYS="$active_keys" python3 - <<'PY'
         import os, sys
+        from collections import Counter
         from urllib.parse import parse_qs, urlsplit
+
+        def base_url(tok: str) -> str:
+            parts = urlsplit(tok)
+            return f"{parts.scheme}://{parts.netloc}{parts.path}".rstrip("/")
 
         subs = os.environ["ACTIVE_SUBS"].split()
         keys = os.environ["ACTIVE_KEYS"].split()
         nixos_key = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
 
-        nixos_count = sum(1 for t in subs if t.split("?", 1)[0].rstrip("/") == "https://cache.nixos.org")
+        bases = [base_url(t) for t in subs]
+        nixos_count = bases.count("https://cache.nixos.org")
         if nixos_count != 1:
             print(f"ERROR: expected cache.nixos.org exactly once in substituters, found {nixos_count}: {subs}", file=sys.stderr)
+            sys.exit(1)
+
+        dups = sorted(b for b, c in Counter(bases).items() if c > 1)
+        if dups:
+            print(f"ERROR: duplicate substituters found: {dups} (all: {subs})", file=sys.stderr)
             sys.exit(1)
 
         missing_prio = [t for t in subs if not parse_qs(urlsplit(t).query).get("priority")]

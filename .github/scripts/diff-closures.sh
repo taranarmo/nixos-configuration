@@ -3,11 +3,12 @@ set -euo pipefail
 
 NEJ="${NEJ:-/tmp/nej-link/bin/nix-eval-jobs}"
 
-trap 'git worktree remove --force /tmp/base 2>/dev/null || true; rm -f /tmp/diff-cur* /tmp/head-root*' EXIT
+trap 'git worktree remove --force /tmp/base 2>/dev/null || true; rm -f /tmp/diff-base* /tmp/diff-head* /tmp/head-root* /tmp/tack-patched-base*' EXIT
 mapfile -t hosts < /tmp/built-hosts.txt
 
 git fetch --depth=1 origin "$BASE_SHA"
 git worktree add --detach /tmp/base "$BASE_SHA"
+bash .github/scripts/materialize-tack.sh /tmp/base /tmp/tack-patched-base
 
 wanted_attrset=$(jq -Rrs 'split("\n") | map(select(length > 0)) | map("\(tojson | gsub("\\$\\{"; "\\${")) = null;") | "{ " + join(" ") + " }"' /tmp/built-hosts.txt)
 base_select_expr="cfgs: builtins.mapAttrs (_: c: c.config.system.build.toplevel) (builtins.intersectAttrs (${wanted_attrset}) cfgs)"
@@ -75,15 +76,19 @@ DIX=""
     else
       if [ -z "$DIX" ]; then
         /tmp/wait-free-disk.sh
-        nix build --inputs-from . nixpkgs#dix --out-link /tmp/dix-link
+        nix build .#ci.dix --out-link /tmp/dix-link
         DIX="/tmp/dix-link/bin/dix"
       fi
-      nix build "${base_drv}^out" "${head_drv}^out" --out-link /tmp/diff-cur --keep-going
-      diff_out=$("$DIX" --color=never diff "$base_out" "$head_out")
-      rm -f /tmp/diff-cur*
-      if [ -z "$diff_out" ]; then
-        diff_out="No package changes."
+      nix build "${head_drv}^out" --out-link /tmp/diff-head
+      if nix build "${base_drv}^out" --max-jobs 0 --out-link /tmp/diff-base; then
+        diff_out=$("$DIX" --color=never diff "$base_out" "$head_out")
+        if [ -z "$diff_out" ]; then
+          diff_out="No package changes."
+        fi
+      else
+        diff_out="Skipped: base closure (${BASE_SHA:0:7}) is not cached (base branch may have failed to build)."
       fi
+      rm -f /tmp/diff-base* /tmp/diff-head*
     fi
 
     size_line=$(printf '%s\n' "$diff_out" | grep -E '^SIZE:' | tail -n1 || true)

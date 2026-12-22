@@ -4,7 +4,8 @@ set -euo pipefail
 INPUT_HOST="${INPUT_HOST:-}"
 FORCE_BUILD="${FORCE_BUILD:-false}"
 
-nix build --inputs-from . nixpkgs#nix-eval-jobs --out-link /tmp/nej-link
+bash .github/scripts/materialize-tack.sh . /tmp/tack-patched
+nix build .#ci.nix-eval-jobs --out-link /tmp/nej-link
 NEJ="/tmp/nej-link/bin/nix-eval-jobs"
 if [ -n "${GITHUB_ENV:-}" ]; then
   echo "NEJ=$NEJ" >> "$GITHUB_ENV"
@@ -44,11 +45,16 @@ expected_json=$(printf '%s\n' "${hosts[@]}" | jq -Rsc 'split("\n") | map(select(
 echo "Evaluating hosts in parallel: ${hosts[*]}"
 mkdir -p /tmp/eval-gcroots
 eval_rc=0
+cache_flags=(--check-cache-status)
+if "$NEJ" --help 2>&1 | grep -q -- '--shallow-cache-status'; then
+  cache_flags+=(--shallow-cache-status)
+fi
+
 "$NEJ" --workers 3 --max-memory-size 4096 \
   --gc-roots-dir /tmp/eval-gcroots \
   --flake .#nixosConfigurations \
   --select "$select_expr" \
-  --check-cache-status --shallow-cache-status \
+  "${cache_flags[@]}" \
   > /tmp/head-eval.jsonl || eval_rc=$?
 
 if [ -s /tmp/head-eval.jsonl ]; then
