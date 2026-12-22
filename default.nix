@@ -15,6 +15,7 @@ let
     ;
 
   ciPkgs = import nixpkgs { system = "x86_64-linux"; };
+  ciPkgsSmall = import nixpkgs-small { system = "x86_64-linux"; };
 
   mkHost =
     hostName: extraModules:
@@ -68,6 +69,7 @@ in
   };
 
   ci = {
-    inherit (ciPkgs) nix-eval-jobs dix tack;
+    inherit (ciPkgsSmall) nix-eval-jobs;
+    inherit (ciPkgs) dix tack;
   };
 }
