@@ -24,7 +24,7 @@ Signed-off-by: Sergei Volkov <taranarmo@gmail.com>
 
 --- a/drivers/platform/x86/hp/hp-wmi.c
 +++ b/drivers/platform/x86/hp/hp-wmi.c
-@@ -605,6 +605,13 @@
+@@ -634,6 +634,13 @@
  			DMI_MATCH(DMI_BOARD_NAME, "8C15"),
  		},
  	},
@@ -35,6 +35,6 @@ Signed-off-by: Sergei Volkov <taranarmo@gmail.com>
 +			DMI_MATCH(DMI_BOARD_NAME, "8E3B"),
 +		},
 +	},
- 	{},
+ 	{}
  };
  #endif

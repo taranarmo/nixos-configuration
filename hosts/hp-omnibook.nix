@@ -34,17 +34,11 @@
   ];
   boot.kernelPackages = pkgs.linuxPackages_latest;
 
-  # Battery charge limit: backport hp-wmi charge_behaviour support (upstream
-  # commits 574245e62cb0 + 929433336e0a, review-ilpo-next 2026-10-15) and add
-  # this machine's board (8E3B) to the quirk table. Exposes
-  # /sys/class/power_supply/BAT0/charge_behaviour (auto / inhibit-charge /
+  # Battery charge limit: base hp-wmi charge_behaviour support landed in Linux
+  # 7.4; keep only this machine's board (8E3B) quirk until it lands in mainline.
+  # Exposes /sys/class/power_supply/BAT0/charge_behaviour (auto / inhibit-charge /
   # force-discharge); used by custom.battery-manager to hold ~80% on AC.
-  # Drop these once the 8E3B quirk lands in mainline.
   boot.kernelPatches = [
-    {
-      name = "hp-wmi-charge-behaviour";
-      patch = ./patches/hp-wmi-charge-behaviour.patch;
-    }
     {
       name = "hp-wmi-charge-behaviour-omnibook-8e3b";
       patch = ./patches/hp-wmi-charge-behaviour-omnibook-8e3b.patch;

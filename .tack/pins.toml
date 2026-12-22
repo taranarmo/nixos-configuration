@@ -78,7 +78,8 @@ url = "github:numtide/llm-agents.nix"
 url = "github:nix-community/nix-index-database"
 
 [inputs.nixpkgs]
-url = "github:NixOS/nixpkgs/nixos-unstable"
+url = "github:NixOS/nixpkgs/nixos-unstable-small"
+patches = ["https://github.com/NixOS/nixpkgs/pull/605331"]
 
 [inputs.nixpkgs-small]
 url = "github:NixOS/nixpkgs/nixos-unstable-small"

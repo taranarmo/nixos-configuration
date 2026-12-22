@@ -6,7 +6,7 @@
     "home-manager": "github:nix-community/home-manager/",
     "llm-agents": "github:numtide/llm-agents.nix",
     "nix-index-database": "github:nix-community/nix-index-database",
-    "nixpkgs": "github:NixOS/nixpkgs/nixos-unstable",
+    "nixpkgs": "github:NixOS/nixpkgs/nixos-unstable-small",
     "nixpkgs-small": "github:NixOS/nixpkgs/nixos-unstable-small",
     "nixpkgs-unfree": "github:numtide/nixpkgs-unfree",
     "nixvim": "github:nix-community/nixvim/",
@@ -73,10 +73,25 @@
     "type": "github",
     "owner": "NixOS",
     "repo": "nixpkgs",
-    "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
-    "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
-    "lastModified": 1797460341,
-    "public": true
+    "rev": "41313869bff02ea15daf55894dbfa311bb6af095",
+    "narHash": "sha256-zx4WGJxkiRZkkEZcsoNZHa5IxLHNc1c8K36yIhaH0ZI=",
+    "lastModified": 1797900593,
+    "public": true,
+    "patched": {
+      "path": "/nix/store/ngrq6sw24dkx9qg80xprvsi0pdgyrg1m-source",
+      "narHash": "sha256-ZFDJaMD8Pl9Wy8qNygcwBRGXS7VJHHnRt1VKrxTUXio=",
+      "lastModified": 1797900593,
+      "patches": [
+        {
+          "source": "https://github.com/NixOS/nixpkgs/pull/605331",
+          "url": "https://github.com/NixOS/nixpkgs/pull/605331",
+          "file": "patches/nixpkgs/pr-605331.patch",
+          "sha256": "97b26b1330438e6d33af103ecbd428b80ca55bef0ab6a1d4e3ae2017aa85fe0b",
+          "head": "e81c01971c684c8202a5143923f1b67a193e9287"
+        }
+      ],
+      "diff": "cc053e8af5782b629d22f7870fafc4c338b8f6f4cf7d4623214c433655b9b965"
+    }
   },
   "nixpkgs-small": {
     "type": "github",
