@@ -4,7 +4,8 @@ set -euo pipefail
 INPUT_HOST="${INPUT_HOST:-}"
 FORCE_BUILD="${FORCE_BUILD:-false}"
 
-nix build --inputs-from . nixpkgs#nix-eval-jobs --out-link /tmp/nej-link
+bash .github/scripts/materialize-tack.sh . /tmp/tack-patched
+nix build .#ci.nix-eval-jobs --out-link /tmp/nej-link
 NEJ="/tmp/nej-link/bin/nix-eval-jobs"
 if [ -n "${GITHUB_ENV:-}" ]; then
   echo "NEJ=$NEJ" >> "$GITHUB_ENV"

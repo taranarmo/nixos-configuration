@@ -1,4 +1,4 @@
-name: Update Flake Inputs
+name: Update Tack Inputs
 
 on:
   schedule:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch: {}
 
 concurrency:
-  group: update-flake
+  group: update-tack
   cancel-in-progress: false
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
   pull-requests: write
 
 jobs:
-  update-flake:
+  update-tack:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -29,32 +29,37 @@ jobs:
             experimental-features = nix-command flakes
             access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
 
-      - name: Update flake.lock
+      - name: Update tack pins
         id: update
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          nix flake update 2>&1 | tee /tmp/flake-update.log
+          set -euo pipefail
+          bash .github/scripts/materialize-tack.sh . /tmp/tack-patched
+          nix build .#ci.tack --out-link /tmp/tack-link
+          /tmp/tack-link/bin/tack update 2>&1 | tee /tmp/tack-update.log
           {
-            echo "log<<EOF_FLAKE_LOG"
-            cat /tmp/flake-update.log
-            echo "EOF_FLAKE_LOG"
+            echo "log<<EOF_TACK_LOG"
+            cat /tmp/tack-update.log
+            echo "EOF_TACK_LOG"
           } >> "$GITHUB_OUTPUT"
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.FLAKE_UPDATE_TOKEN || github.token }}
-          branch: flake-update
+          branch: tack-update
           delete-branch: true
           draft: true
-          commit-message: "chore(flake): update inputs"
-          title: "chore(flake): update inputs"
+          commit-message: "chore(tack): update inputs"
+          title: "chore(tack): update inputs"
           body: |
-            Automated daily `nix flake update`.
+            Automated daily `tack update`.
 
             This PR starts as a draft while CI builds and caches all hosts. Once complete, CI will comment with the package diff (via `dix`), ping you, and mark the PR ready for review.
 
             <details>
-            <summary><code>nix flake update</code> output</summary>
+            <summary><code>tack update</code> output</summary>
 
             ```text
             ${{ steps.update.outputs.log }}
