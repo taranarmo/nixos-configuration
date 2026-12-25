@@ -2,6 +2,7 @@
   "$declared": {
     "catppuccin": "github:catppuccin/nix",
     "catppuccin-palette": "github:catppuccin/palette",
+    "catppuccin-userstyles": "github:catppuccin/userstyles",
     "firefox-addons": "gitlab:rycee/nur-expressions",
     "home-manager": "github:nix-community/home-manager/",
     "llm-agents": "github:numtide/llm-agents.nix",
@@ -34,6 +35,19 @@
     },
     "public": true
   },
+  "catppuccin-userstyles": {
+    "type": "github",
+    "owner": "catppuccin",
+    "repo": "userstyles",
+    "rev": "e60d1fc2afd0f8e28598f06f6df9c8458fbbfbe5",
+    "narHash": "sha256-3FhCJxEhr54lxtXDyuUrroWrOVl0aHGypta1vmxIHxs=",
+    "lastModified": 1797537959,
+    "archive": {
+      "hash": "sha256-c2Hmx1AWoW+FlXZWGZfiiuss9cJD0ezsvpyRafR4q0M=",
+      "outHash": "sha256-DIUJs0DnquFWnvz23UZXG/0CdWxEDaRWRwy66NDiTJY="
+    },
+    "public": true
+  },
   "firefox-addons": {
     "type": "gitlab",
     "owner": "rycee",
@@ -55,9 +69,9 @@
     "type": "github",
     "owner": "numtide",
     "repo": "llm-agents.nix",
-    "rev": "e74d995463b46319bf3099c232e768a1316e562c",
-    "narHash": "sha256-GfnyDbRNTTvoq4JnLSy+d3jRMTDyklHALmmctLYRoto=",
-    "lastModified": 1797914558,
+    "rev": "4f6a528c1d6c6605d4d40a5a3818cfc4302fe4cc",
+    "narHash": "sha256-PpMCe+88fpaQjQluX/HKFysvBC/fz/MSdsL8fxhS9tM=",
+    "lastModified": 1798148945,
     "public": true
   },
   "nix-index-database": {
