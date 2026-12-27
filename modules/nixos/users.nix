@@ -19,7 +19,7 @@
         mpd
         mpc
         gimp3
-        taskwarrior3
+        # taskwarrior3
         telegram-desktop
         apvlv
         libnotify
