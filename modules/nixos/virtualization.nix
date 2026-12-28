@@ -6,17 +6,22 @@
 }:
 
 {
+  # Rootless Docker does not preload these modules like rootful docker.nix does;
+  # preload them to prevent unprivileged autoload failures on a cold boot.
+  boot.kernelModules = [
+    "bridge"
+    "veth"
+    "br_netfilter"
+    "xt_nat"
+  ];
+
   virtualisation = {
     docker = {
-      enable = true;
+      enable = false;
       rootless = {
         enable = true;
         setSocketVariable = true;
       };
-      extraOptions = "--iptables=False";
-      extraPackages = with pkgs; [
-        docker-buildx
-      ];
     };
     podman = {
       enable = true;

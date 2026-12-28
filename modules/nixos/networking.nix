@@ -19,7 +19,6 @@
       firewall = {
         enable = true;
         #package = pkgs.nftables;
-        trustedInterfaces = [ "docker0" ];
         allowedTCPPorts = [
           22
           80
