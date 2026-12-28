@@ -145,6 +145,13 @@ in
           match.class = "^(steam_app_.*|gamescope)$";
           immediate = true;
         }
+        {
+          name = "tridactyl-editor";
+          match.class = "^tridactyl-editor$";
+          float = true;
+          center = true;
+          size = "(monitor_w*0.65) (monitor_h*0.65)";
+        }
       ];
 
       gesture = [
