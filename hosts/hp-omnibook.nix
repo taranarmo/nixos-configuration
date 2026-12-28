@@ -28,11 +28,31 @@
 
   # Arrow Lake-H (Core Ultra 7 255H, Xe-LPG+ iGPU device ID 7d51): drive the iGPU with `xe` instead of
   # `i915` to avoid GPU hangs under sustained Vulkan/DXVK load (Steam games).
+  # Disable the disconnected HDMI-A-1 connector to stop 2-minute HPD interrupt storms under `xe`.
+  # To re-enable HDMI at runtime without rebooting:
+  #   echo detect | sudo tee /sys/class/drm/card*-HDMI-A-1/status   # (or `on` to force)
+  #   echo off    | sudo tee /sys/class/drm/card*-HDMI-A-1/status   # disable again when unplugged
   boot.kernelParams = [
     "i915.force_probe=!7d51"
     "xe.force_probe=7d51"
+    "video=HDMI-A-1:d"
   ];
   boot.kernelPackages = pkgs.linuxPackages_latest;
+
+  # Escalate kernel lockups into panics so efi_pstore writes the stack trace
+  # to UEFI NVRAM (/var/lib/systemd/pstore on next boot) and auto-reboot
+  # instead of hanging silently. Deliberately keep panic_on_oops = 0 (oopses
+  # already log to journald and avoid UEFI NVRAM wear on boot-looping oopses),
+  # hung_task_panic = 0 (avoid false reboots during heavy I/O like fstrim),
+  # and no RuntimeWatchdogSec (iTCO_wdt does not pause during S4 hibernation).
+  # sysrq = 184 enables dumps (8), sync (16), remount-ro (32), and
+  # reboot/poweroff/crash (128) while blocking lockscreen-killing f/k/e/i.
+  boot.kernel.sysctl = {
+    "kernel.hardlockup_panic" = 1;
+    "kernel.softlockup_panic" = 1;
+    "kernel.panic" = 10;
+    "kernel.sysrq" = 184;
+  };
 
   # Battery charge limit: base hp-wmi charge_behaviour support landed in Linux
   # 7.4; keep only this machine's board (8E3B) quirk until it lands in mainline.
@@ -63,7 +83,14 @@
   hardware.cpu.intel.npu.enable = true;
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
 
-  custom.notebook.enable = true;
+  custom.notebook = {
+    enable = true;
+    autoPowerProfile = {
+      acProfile = "cool";
+      acEpp = "balance_performance";
+    };
+    acFanBoost.enable = true;
+  };
   custom.battery-manager.enable = true;
   custom.hp-bios-updater = {
     enable = true;
