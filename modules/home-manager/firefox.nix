@@ -11,9 +11,11 @@ let
 
   flavor = config.catppuccin.flavor;
   accent = config.catppuccin.accent;
-  colors =
+  palette =
     (builtins.fromJSON (builtins.readFile "${inputs.catppuccin-palette}/palette.json"))
-    .${flavor}.colors;
+    .${flavor};
+  colors = palette.colors;
+  isDark = palette.dark;
 
   # Catppuccin userstyles (via Stylus) for the sites they cover, Dark Reader in
   # the same palette for all others.
@@ -45,9 +47,10 @@ let
             fetchNews = false;
             enabled = true;
             enabledByDefault = true;
+            detectDarkTheme = false; # override websites' own dark themes too
             enabledFor = [ ];
             theme = {
-              mode = 1; # dark
+              mode = if isDark then 1 else 0; # follow Catppuccin flavor (1=dark, 0=light for Latte)
               brightness = 100;
               contrast = 100;
               grayscale = 0;
@@ -55,6 +58,10 @@ let
               engine = "dynamicTheme";
               darkSchemeBackgroundColor = colors.base.hex;
               darkSchemeTextColor = colors.text.hex;
+              lightSchemeBackgroundColor = colors.base.hex;
+              lightSchemeTextColor = colors.text.hex;
+              scrollbarColor = colors.surface1.hex;
+              selectionColor = colors.${accent}.hex;
             };
           };
         };
@@ -201,8 +208,12 @@ in
         # Keep extension storage in the storage.js files Home Manager writes
         "extensions.webextensions.ExtensionStorageIDB.enabled" = false;
 
-        # Tell websites to use their dark theme
-        "layout.css.prefers-color-scheme.content-override" = 0;
+        # Tell websites to serve their light theme so Dark Reader's dynamicTheme
+        # recolors backgrounds directly into the selected Catppuccin palette
+        # (instead of leaving native #000/#121212 dark themes nearly black).
+        # Stylus userstyles set lightFlavor = darkFlavor = flavor, so they still
+        # render the chosen Catppuccin flavor regardless.
+        "layout.css.prefers-color-scheme.content-override" = 1;
 
         # Performance settings
         "gfx.webrender.all" = true; # Force enable GPU acceleration
