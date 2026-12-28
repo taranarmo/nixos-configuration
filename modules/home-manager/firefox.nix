@@ -8,13 +8,89 @@
 
 let
   addons = inputs.firefox-addons.packages.${pkgs.stdenv.hostPlatform.system};
+
+  flavor = config.catppuccin.flavor;
+  accent = config.catppuccin.accent;
+  colors =
+    (builtins.fromJSON (builtins.readFile "${inputs.catppuccin-palette}/palette.json"))
+    .${flavor}.colors;
+
+  # Catppuccin userstyles (via Stylus) for the sites they cover, Dark Reader in
+  # the same palette for all others.
+  websiteTheming =
+    pkgs.runCommand "firefox-website-theming"
+      {
+        nativeBuildInputs = [ pkgs.python3 ];
+        settings = builtins.toJSON {
+          # Same flavor for light and dark, so sites never fall back to Latte.
+          vars = {
+            lightFlavor = flavor;
+            darkFlavor = flavor;
+            accentColor = accent;
+          };
+          # These only recolor what other extensions add to a page, so the sites
+          # they list still need Dark Reader.
+          overlayStyles = [
+            "indie-wiki-buddy"
+            "shinigami-eyes"
+          ];
+          # Syncthing's userstyle computes its URLs, so they can't be extracted.
+          extraSites = [
+            "127.0.0.1:8384"
+            "localhost:8384"
+          ];
+          darkreader = {
+            schemeVersion = 2;
+            syncSettings = false; # read these settings instead of the synced ones
+            fetchNews = false;
+            enabled = true;
+            enabledByDefault = true;
+            enabledFor = [ ];
+            theme = {
+              mode = 1; # dark
+              brightness = 100;
+              contrast = 100;
+              grayscale = 0;
+              sepia = 0;
+              engine = "dynamicTheme";
+              darkSchemeBackgroundColor = colors.base.hex;
+              darkSchemeTextColor = colors.text.hex;
+            };
+          };
+        };
+        passAsFile = [ "settings" ];
+      }
+      ''
+        python3 ${./firefox-userstyles.py} ${inputs.catppuccin-userstyles} "$settingsPath" "$out"
+      '';
+
+  extensionData = "${config.programs.firefox.configPath}/taranarmo/browser-extension-data";
+
+  nvimBin = "${config.programs.nixvim.build.package}/bin/nvim";
 in
 {
+  # Written as files rather than through `extensions.settings`, which would need
+  # to read the generated JSON back during evaluation. Changes made in either
+  # extension's UI are overwritten on the next switch.
+  home.file."${extensionData}/${addons.stylus.addonId}/storage.js" = {
+    source = "${websiteTheming}/stylus.json";
+    force = true;
+  };
+  home.file."${extensionData}/${addons.darkreader.addonId}/storage.js" = {
+    source = "${websiteTheming}/darkreader.json";
+    force = true;
+  };
+
   # Expose the tridactyl native messenger binary at tridactyl's conventional
   # install location (matching what `:installnative` creates), so anything
   # path-based (e.g. the extension's own checks / update scripts) finds it.
   home.file.".local/share/tridactyl/bin/native_main".source =
     "${pkgs.tridactyl-native}/bin/native_main";
+
+  xdg.configFile."tridactyl/tridactylrc".text = ''
+    " Launch a floating kitty + nixvim window on <C-i> in text fields
+    set editorcmd ${pkgs.kitty}/bin/kitty --class=tridactyl-editor -e ${nvimBin} %f
+  '';
 
   programs.firefox = {
     enable = true;
@@ -37,7 +113,8 @@ in
       extensions.packages = with addons; [
         firefox-color # applies the catppuccin theme (see catppuccin.firefox settings below; Firefox strips its stored settings when not installed)
         tridactyl
-        darkreader
+        stylus # catppuccin userstyles, see websiteTheming above
+        darkreader # fallback for sites without a userstyle
         translate-web-pages
         cookie-editor
         export-cookies-txt
@@ -120,6 +197,12 @@ in
       settings = {
         # Automatically enable extensions without prompting
         "extensions.autoDisableScopes" = 0;
+
+        # Keep extension storage in the storage.js files Home Manager writes
+        "extensions.webextensions.ExtensionStorageIDB.enabled" = false;
+
+        # Tell websites to use their dark theme
+        "layout.css.prefers-color-scheme.content-override" = 0;
 
         # Performance settings
         "gfx.webrender.all" = true; # Force enable GPU acceleration
