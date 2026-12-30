@@ -130,7 +130,8 @@ in
       # Custom Search Engines
       search = {
         force = true;
-        default = "DuckDuckGo";
+        default = "ddg";
+        privateDefault = "ddg";
         engines = {
           "Nix Packages" = {
             urls = [
@@ -208,20 +209,20 @@ in
         # Keep extension storage in the storage.js files Home Manager writes
         "extensions.webextensions.ExtensionStorageIDB.enabled" = false;
 
-        # Tell websites to serve their light theme so Dark Reader's dynamicTheme
-        # recolors backgrounds directly into the selected Catppuccin palette
-        # (instead of leaving native #000/#121212 dark themes nearly black).
-        # Stylus userstyles set lightFlavor = darkFlavor = flavor, so they still
-        # render the chosen Catppuccin flavor regardless.
-        "layout.css.prefers-color-scheme.content-override" = 1;
+        # Follow system appearance (0 = dark, 1 = light, 2 = system, 3 = browser theme)
+        # so Firefox Settings and startup windows match the dark system theme without
+        # a white flash. Dark Reader still runs on native dark sites via detectDarkTheme = false.
+        "layout.css.prefers-color-scheme.content-override" = 2;
 
         # Performance settings
         "gfx.webrender.all" = true; # Force enable GPU acceleration
         "media.ffmpeg.vaapi.enabled" = true;
         "widget.dmabuf.force-enabled" = true; # Required in recent Firefoxes
 
-        # Re-bind ctrl to super (interferes with tridactyl otherwise)
-        "ui.key.accelKey" = 91;
+        # Use standard Ctrl (17) accelerators so Ctrl-c/v/x/a/f work natively and do
+        # not collide with Hyprland's Super+* bindings. Explicitly set (rather than
+        # omitted) so user.js overwrites any prior accelKey=91 in prefs.js.
+        "ui.key.accelKey" = 17;
 
         # Keep reader button enabled at all times
         "reader.parse-on-load.force-enabled" = true;
