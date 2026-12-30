@@ -74,6 +74,7 @@ let
   extensionData = "${config.programs.firefox.configPath}/taranarmo/browser-extension-data";
 
   nvimBin = "${config.programs.nixvim.build.package}/bin/nvim";
+  mpvBin = "${config.programs.mpv.finalPackage}/bin/mpv";
 in
 {
   # Written as files rather than through `extensions.settings`, which would need
@@ -97,7 +98,21 @@ in
   xdg.configFile."tridactyl/tridactylrc".text = ''
     " Launch a floating kitty + nixvim window on <C-i> in text fields
     set editorcmd ${pkgs.kitty}/bin/kitty --class=tridactyl-editor -e ${nvimBin} %f
+
+    " Open videos in mpv (`;v` hints any link via mpvsafe, `gv` plays the current tab)
+    alias mpvsafe js -p tri.excmds.shellescape(JS_ARG).then(url => tri.excmds.exclaim_quiet('${mpvBin} --no-terminal -- ' + url))
+    bind gv js tri.excmds.shellescape(window.location.href).then(url => tri.excmds.exclaim_quiet('${mpvBin} --no-terminal -- ' + url))
   '';
+
+  # Config for ff2mpv-rust (unofficial Rust native host; the official client is
+  # Python: https://github.com/woodruffw/ff2mpv, packaged as `pkgs.ff2mpv`).
+  xdg.configFile."ff2mpv-rust.json".text = builtins.toJSON {
+    player_command = mpvBin;
+    player_args = [
+      "--no-terminal"
+      "--"
+    ];
+  };
 
   programs.firefox = {
     enable = true;
@@ -110,6 +125,8 @@ in
 
     nativeMessagingHosts = [
       pkgs.tridactyl-native
+      # Unofficial Rust client; official client is Python (https://github.com/woodruffw/ff2mpv, pkgs.ff2mpv)
+      pkgs.ff2mpv-rust
     ];
 
     profiles."taranarmo" = {
@@ -120,6 +137,7 @@ in
       extensions.packages = with addons; [
         firefox-color # applies the catppuccin theme (see catppuccin.firefox settings below; Firefox strips its stored settings when not installed)
         tridactyl
+        ff2mpv
         stylus # catppuccin userstyles, see websiteTheming above
         darkreader # fallback for sites without a userstyle
         translate-web-pages
@@ -229,6 +247,9 @@ in
 
         # Hide sharing indicator on wayland tiling WMs
         "privacy.webrtc.legacyGlobalIndicator" = false;
+
+        # Restore previous windows and tabs on startup
+        "browser.startup.page" = 3;
 
         # Privacy and hardening
         "app.shield.optoutstudies.enabled" = false;
