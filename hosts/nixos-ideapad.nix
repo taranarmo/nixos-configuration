@@ -35,6 +35,10 @@
   fileSystems."/boot" = {
     device = "/dev/disk/by-uuid/DFEE-C638";
     fsType = "vfat";
+    options = [
+      "fmask=0077"
+      "dmask=0077"
+    ];
   };
 
   # Enables DHCP on each ethernet and wireless interface. In case of scripted networking

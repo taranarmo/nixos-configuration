@@ -30,7 +30,7 @@
         FastConnectable = true;
       };
       GATT = {
-        ReconnectIntervals = "1. 2. 3";
+        ReconnectIntervals = "1, 2, 3";
       };
       Policy = {
         ReconnectAttempts = 7;

@@ -18,24 +18,9 @@
     networking = {
       firewall = {
         enable = true;
-        #package = pkgs.nftables;
-        allowedTCPPorts = [
-          22
-          80
-          443
-        ]; # Enable ssh, http, https
-        checkReversePath = false;
-      };
-      nat = {
-        enable = true;
-        internalInterfaces = [ "ve-+" ];
-        externalInterface = "eth0";
       };
       nameservers = [
         "127.0.0.1"
-        "::1"
-        "1.1.1.1"
-        "8.8.8.8"
       ];
       networkmanager = {
         enable = true;
@@ -61,10 +46,6 @@
         # You can choose a specific set of servers from https://github.com/DNSCrypt/dnscrypt-resolvers/blob/master/v3/public-resolvers.md
         # server_names = [ ... ];
       };
-    };
-
-    systemd.services.dnscrypt-proxy.serviceConfig = {
-      StateDirectory = "dnscrypt-proxy";
     };
 
     programs.captive-browser = lib.mkIf (config.custom.networking.wirelessInterface != null) {
