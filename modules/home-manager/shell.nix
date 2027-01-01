@@ -2,7 +2,7 @@
 
 {
   home.shellAliases = {
-    qrclip = "echo $(clippaste) && clippaste | qrencode -t ansiutf8";
+    qrclip = "wl-paste | tee /dev/stderr | qrencode -t ansiutf8";
   };
 
   programs.zsh = {

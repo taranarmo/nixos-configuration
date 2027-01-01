@@ -21,7 +21,6 @@ let
     nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
-        flake-inputs = inputs;
         inherit inputs;
         llm-pkgs = llm-agents.packages.x86_64-linux;
       };
@@ -36,10 +35,6 @@ let
           home-manager.backupFileExtension = "hmbackup";
           home-manager.extraSpecialArgs = {
             inherit inputs;
-            pkgs-small = import nixpkgs-small {
-              system = "x86_64-linux";
-              config.allowUnfree = true;
-            };
             llm-pkgs = llm-agents.packages.x86_64-linux;
           };
           home-manager.users.taranarmo = {

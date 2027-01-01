@@ -316,7 +316,6 @@
             };
           };
           nixd.enable = true;
-          jedi_language_server.enable = true;
           pyright.enable = true;
           yamlls.enable = true;
           jsonls.enable = true;
@@ -354,8 +353,6 @@
     # Extra packages
     extraPackages = with pkgs; [
       sqlfluff
-      nixd
-      python3Packages.jedi-language-server
     ];
   };
 }

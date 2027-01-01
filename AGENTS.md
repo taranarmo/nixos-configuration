@@ -133,7 +133,6 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 
 ### Troubleshooting
 - **Conflict with Determinate Nix:** Some `nix.*` options conflict with the `determinate` module.
-- **SSL/SSH Issues:** See `modules/nixos/base.nix` for the `NIX_SSL_CERT_FILE` workaround.
 - **HM Backups:** HM uses `backupFileExtension = "hmbackup"` to prevent collisions.
 
 ---

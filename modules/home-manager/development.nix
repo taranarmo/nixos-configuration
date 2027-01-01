@@ -1,4 +1,4 @@
-{ config, pkgs, pkgs-small, ... }:
+{ config, pkgs, ... }:
 
 {
   home.packages = with pkgs; [
@@ -25,9 +25,4 @@
     uv
     duckdb
   ];
-
-  # File type settings
-  programs.git = {
-    enable = true;
-  };
 }

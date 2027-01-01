@@ -18,40 +18,21 @@
   environment.systemPackages = with pkgs; [
     vim-full
     wget
-    brightnessctl
-    pwvucontrol
     crosspipe
     bluez
     gnupg
-    wl-clipboard
     gcc
-    unzip
     cmake
     gnumake
-    jq
     qrencode
-    (pass.withExtensions (
-      ps: with ps; [
-        pass-otp
-        pass-update
-        pass-file
-      ]
-    ))
     dmenu-wayland
     ydotool
     linuxPackages.v4l2loopback
-    v4l-utils
     cachix
   ];
-  environment.variables = {
-    EDITOR = "vim";
-    XDG_SESSION_TYPE = "wayland";
-    NIX_SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt"; # temp solution for SSL/SSH issue with determinate nix
-  };
 
   programs.screen.enable = true;
   programs.mtr.enable = true;
-  programs.gnupg.agent.enable = true;
 
   #programs.ladybird.enable = true;
 

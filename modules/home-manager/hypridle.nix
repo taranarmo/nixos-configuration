@@ -10,9 +10,6 @@ let
   pauseMedia = "${pkgs.playerctl}/bin/playerctl -s -a pause";
 in
 {
-  home.packages = with pkgs; [
-    hyprlock
-  ];
   services.hypridle = {
     enable = true;
     settings = {

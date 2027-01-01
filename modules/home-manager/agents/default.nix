@@ -1,7 +1,6 @@
 {
   config,
   pkgs,
-  pkgs-small,
   llm-pkgs,
   lib,
   ...

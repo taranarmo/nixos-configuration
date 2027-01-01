@@ -3,7 +3,6 @@
   lib,
   pkgs,
   inputs,
-  flake-inputs,
   ...
 }:
 
@@ -15,7 +14,6 @@
     ./modules/nixos/networking.nix
     ./modules/nixos/security.nix
     ./modules/nixos/shell.nix
-    ./modules/nixos/git.nix
     ./modules/nixos/fonts.nix
     ./modules/nixos/virtualization.nix
     ./modules/nixos/users.nix
