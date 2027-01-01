@@ -38,9 +38,8 @@
     xkb.options = "grp:caps_switch,grp:lalt_lshift_toggle,lv3:ralt_switch,compose:lwin-altgr,compose:rctrl-altgr";
   };
 
-  services.displayManager.sddm = {
+  services.displayManager.ly = {
     enable = true;
-    package = pkgs.kdePackages.sddm;
   };
 
   services.ollama.enable = false;

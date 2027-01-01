@@ -66,7 +66,7 @@ in
       enableNotifications = true;
       extraArgs = [
         "--avoid"
-        "^(Hyprland|uwsm|systemd|sddm|sshd|dbus-broker|waybar|hypridle|hyprlock)$"
+        "^(Hyprland|uwsm|systemd|ly|sshd|dbus-broker|waybar|hypridle|hyprlock)$"
         "--prefer"
         "^(cc1|cc1plus|ld|lld|rustc|nix|chromium|firefox|Web Content|Isolated Web Co)$"
       ];
