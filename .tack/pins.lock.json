@@ -68,9 +68,9 @@
     "type": "github",
     "owner": "numtide",
     "repo": "llm-agents.nix",
-    "rev": "5b308e08674ada849d1b10ad5e97713ab12e4d08",
-    "narHash": "sha256-M/89+/pcw28jRpbABY8vkwuNGON5QdCKX/MSNhsbmJQ=",
-    "lastModified": 1798827442,
+    "rev": "b749202ac991e2d78d764e75c983f5154a69d631",
+    "narHash": "sha256-vRC2t+Bg9JycuppFTO3DqtgfBmtdxNljniE20EI+JY8=",
+    "lastModified": 1798840148,
     "public": true
   },
   "nix-index-database": {
@@ -117,9 +117,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "nixvim",
-    "rev": "d69ae8490123942835dbe486230b0d45329fce39",
-    "narHash": "sha256-BH1xBa08uY/FJgK96oT+pLcKZIdBSF7xhe+NXKy0FSM=",
-    "lastModified": 1798823464,
+    "rev": "8ac9c5c1c034f4e3d1a4c3a8d4bbe3346c40b7b2",
+    "narHash": "sha256-XR6rJtbYWr3wF/J5GL+/Ibx9ptvVnQB3THT0RjfLS4g=",
+    "lastModified": 1798835990,
     "public": true
   }
 }
