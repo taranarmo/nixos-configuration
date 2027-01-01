@@ -25,7 +25,13 @@
     "alcor"
   ];
   boot.initrd.kernelModules = [ ];
-  boot.kernelModules = [ "kvm-intel" ];
+  # nixpkgs hardware.nvidia only adds these automatically when services.xserver.enable = true
+  boot.kernelModules = [
+    "kvm-intel"
+    "nvidia"
+    "nvidia_modeset"
+    "nvidia_drm"
+  ];
   boot.extraModulePackages = [ ];
   boot.kernelParams = [
     "loglevel=2"
