@@ -16,7 +16,6 @@
 
   # Base system packages
   environment.systemPackages = with pkgs; [
-    vim-full
     wget
     crosspipe
     bluez
@@ -31,6 +30,12 @@
     cachix
   ];
 
+  programs.vim = {
+    enable = true;
+    defaultEditor = true;
+    package = pkgs.vim-full;
+  };
+  programs.nano.enable = false;
   programs.screen.enable = true;
   programs.mtr.enable = true;
 
