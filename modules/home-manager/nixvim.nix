@@ -347,6 +347,10 @@
       }
     ];
 
+    # Upstream nixvim pins jupytext to python313Packages, pulling in Python 3.13
+    # alongside nixpkgs's default Python 3.14. Remove once upstream switches to python3Packages.
+    dependencies.jupytext.package = pkgs.python3Packages.jupytext;
+
     # Extra packages
     extraPackages = with pkgs; [
       sqlfluff
