@@ -118,12 +118,11 @@ let
 in
 {
   home.packages = with pkgs; [
-    font-awesome
-    swaynotificationcenter
-    kitty
     pwvucontrol
     yad
   ];
+  services.swaync.enable = true;
+  catppuccin.swaync.font = "Arimo Nerd Font";
   # Safety net for any future crash-on-hotplug: without this, systemd restarts
   # waybar a few times during an output-event storm, trips the default start-rate
   # limit (5 starts / 10s), gives up, and leaves no panel at all. Disabling the
@@ -145,8 +144,6 @@ in
         spacing = 5;
         reload_style_on_change = true;
         modules-left = [
-          "sway/workspaces"
-          "sway/mode"
           "hyprland/workspaces"
           "hyprland/submap"
         ];
@@ -166,7 +163,6 @@ in
           "battery"
           "custom/battery"
           "hyprland/language"
-          "sway/language"
           "clock"
         ];
         "hyprland/language" = {
@@ -174,8 +170,8 @@ in
           "format-ru" = "RU";
         };
         "backlight" = {
-          "format" = "{percent}󰳲";
-          "fotmat-icons" = [
+          "format" = "{percent}% {icon}";
+          "format-icons" = [
             "󰃚"
             "󰃛"
             "󰃜"
@@ -197,20 +193,9 @@ in
           "tooltip-format-enumerate-connected-battery" =
             "{device_alias}\t{device_address}\t{device_battery_percentage}%";
         };
-        "sway/mode" = {
-          "format" = " {}";
-        };
         "hyprland/workspaces" = {
           "format" = "{name}";
           "disable-scroll" = true;
-        };
-        "sway/workspaces" = {
-          "format" = "{name}";
-          "disable-scroll" = true;
-        };
-        "sway/window" = {
-          "max-length" = 80;
-          "tooltip" = false;
         };
         "clock" = {
           "format" = "{:%a %d %b %H:%M}";

@@ -1,16 +1,19 @@
 # Hyprlock is a lockscreen for Hyprland
-{ config, lib, ... }:
+{ lib, ... }:
 let
-  foreground = "rgba(26, 22, 23, 0.70)";
-  font = config.stylix.fonts.serif.name;
+  foreground = "rgba(205, 214, 244, 0.90)";
+  font = "Arimo Nerd Font";
 in
 {
+  catppuccin.hyprlock.useDefaultConfig = false;
+
   programs.hyprlock = {
     enable = true;
     settings = {
       # BACKGROUND
       background = {
         monitor = "";
+        color = "rgb(30, 30, 46)";
         blur_passes = 0;
         contrast = 0.8916;
         brightness = 0.7172;
@@ -36,7 +39,7 @@ in
           text = ''cmd[update:1000] echo "<span>$(date +"%I:%M")</span>"'';
           color = foreground;
           font_size = 160;
-          font_family = "steelfish outline regular";
+          font_family = font + " Bold";
           position = "0, 370";
           halign = "center";
           valign = "center";
@@ -62,8 +65,8 @@ in
         dots_size = 0.2; # Scale of input-field height, 0.2 - 0.8
         dots_spacing = 0.2; # Scale of dots' absolute size, 0.0 - 1.0
         dots_center = true;
-        outer_color = "rgba(25, 25, 25, 0)";
-        inner_color = "rgba(25, 25, 25, 0.1)";
+        outer_color = "rgba(203, 166, 247, 0.8)";
+        inner_color = "rgba(49, 50, 68, 0.8)";
         font_color = foreground;
         fade_on_empty = false;
         font_family = font + " Bold";

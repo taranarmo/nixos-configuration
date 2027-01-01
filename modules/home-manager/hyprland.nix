@@ -27,6 +27,7 @@ in
     enable = true;
     allowImages = true;
   };
+  services.hyprpolkitagent.enable = true;
   programs.swayimg.enable = true;
   programs.rofi = {
     enable = true;
@@ -172,9 +173,6 @@ in
 
       exec_cmd = [
         "hyprland-per-window-layout"
-        "[ -d /tmp/screenshots ] || mkdir /tmp/screenshots"
-        "wl-paste --type text --watch cliphist store"
-        "wl-paste --type image --watch cliphist store"
       ];
 
       bind = [
@@ -222,9 +220,9 @@ in
         (bind "Print" ''hl.dsp.exec_cmd("grimblast copy area")'')
 
         # Screenshots
-        (bind "SUPER + CONTROL + SHIFT + c" ''hl.dsp.exec_cmd("wl-copy < $(grimblast --notify save area /tmp/screenshots/screenshot-$(date --iso-8601=seconds).png)")'')
-        (bind "SUPER + c"                   ''hl.dsp.exec_cmd("wl-copy < $(grimblast --notify save active /tmp/screenshots/screenshot-$(date --iso-8601=seconds).png)")'')
-        (bind "SUPER + SHIFT + c"           ''hl.dsp.exec_cmd("wl-copy < $(grimblast --notify save output /tmp/screenshots/screenshot-$(date --iso-8601=seconds).png)")'')
+        (bind "SUPER + CONTROL + SHIFT + c" ''hl.dsp.exec_cmd("grimblast --notify copysave area /tmp/screenshots/screenshot-$(date --iso-8601=seconds).png")'')
+        (bind "SUPER + c"                   ''hl.dsp.exec_cmd("grimblast --notify copysave active /tmp/screenshots/screenshot-$(date --iso-8601=seconds).png")'')
+        (bind "SUPER + SHIFT + c"           ''hl.dsp.exec_cmd("grimblast --notify copysave output /tmp/screenshots/screenshot-$(date --iso-8601=seconds).png")'')
 
         # Control Center
         (bind "SUPER + grave" ''hl.dsp.exec_cmd("swaync-client -t -sw")'')
@@ -278,12 +276,12 @@ in
     submaps.resize = {
       onDispatch = "";
       settings.bind = [
-        (bindo "h"         ''hl.dsp.window.resize({ x = 10,  y = 0,   relative = true })'' { repeating = true; })
-        (bindo "l"         ''hl.dsp.window.resize({ x = -10, y = 0,   relative = true })'' { repeating = true; })
+        (bindo "h"         ''hl.dsp.window.resize({ x = -10, y = 0,   relative = true })'' { repeating = true; })
+        (bindo "l"         ''hl.dsp.window.resize({ x = 10,  y = 0,   relative = true })'' { repeating = true; })
         (bindo "k"         ''hl.dsp.window.resize({ x = 0,   y = -10, relative = true })'' { repeating = true; })
         (bindo "j"         ''hl.dsp.window.resize({ x = 0,   y = 10,  relative = true })'' { repeating = true; })
-        (bindo "SHIFT + h" ''hl.dsp.window.resize({ x = 50,  y = 0,   relative = true })'' { repeating = true; })
-        (bindo "SHIFT + l" ''hl.dsp.window.resize({ x = -50, y = 0,   relative = true })'' { repeating = true; })
+        (bindo "SHIFT + h" ''hl.dsp.window.resize({ x = -50, y = 0,   relative = true })'' { repeating = true; })
+        (bindo "SHIFT + l" ''hl.dsp.window.resize({ x = 50,  y = 0,   relative = true })'' { repeating = true; })
         (bindo "SHIFT + k" ''hl.dsp.window.resize({ x = 0,   y = -50, relative = true })'' { repeating = true; })
         (bindo "SHIFT + j" ''hl.dsp.window.resize({ x = 0,   y = 50,  relative = true })'' { repeating = true; })
         (bind  "escape"    ''hl.dsp.submap("reset")'')
