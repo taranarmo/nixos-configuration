@@ -62,5 +62,4 @@
     enable = true;
     flavor = "mocha";
   };
-  stylix.autoEnable = true;
 }

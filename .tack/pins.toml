@@ -90,9 +90,6 @@ type = "fetch"
 [inputs.nixvim]
 url = "github:nix-community/nixvim/"
 
-[inputs.stylix]
-url = "github:nix-community/stylix/"
-
 [inputs.catppuccin-userstyles]
 url = "github:catppuccin/userstyles"
 type = "fetch"

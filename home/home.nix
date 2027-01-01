@@ -16,7 +16,6 @@
     ../modules/home-manager/firefox.nix
     ../modules/home-manager/brave.nix
     ../modules/home-manager/waybar.nix
-    ../modules/home-manager/darkman.nix
     ../modules/home-manager/hypridle.nix
     ../modules/home-manager/hyprlock.nix
     ../modules/home-manager/chromium.nix
@@ -36,9 +35,6 @@
     cursors.enable = false; # set the cursor explicitly below (with hyprcursor for Hyprland)
   };
 
-  # Disable Stylix overlays in Home Manager when home-manager.useGlobalPkgs is enabled
-  stylix.overlays.enable = false;
-
   home.pointerCursor = {
     enable = true;
     package = pkgs.catppuccin-cursors.mochaDark;
@@ -48,6 +44,8 @@
   };
   gtk = {
     enable = true;
+    colorScheme = "dark";
+    gtk4.theme = null;
   };
 
   # Install fonts via Home Manager

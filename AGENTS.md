@@ -36,7 +36,7 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 - **Modularity:** Keep files small and focused. Use `imports` extensively to compose configurations.
 - **Reproducibility:** All dependencies should be managed via `tack` pins in `.tack/pins.toml` (locked in `.tack/pins.lock.json`).
 - **Declarative:** Prefer declarative options over `extraConfig` or shell scripts where possible.
-- **Theming:** Use `stylix` and `catppuccin` for system-wide and application-specific theming (Mocha flavor).
+- **Theming:** Use `catppuccin` for system-wide and application-specific theming (Mocha flavor).
 
 ### Nix Formatting & Imports
 - **Indentation:** 2 spaces.

@@ -11,7 +11,6 @@ let
     home-manager
     catppuccin
     nixvim
-    stylix
     ;
 
   ciPkgs = import nixpkgs { system = "x86_64-linux"; };
@@ -31,7 +30,6 @@ let
         (./hosts + "/${hostName}.nix")
         catppuccin.nixosModules.catppuccin
         home-manager.nixosModules.home-manager
-        stylix.nixosModules.stylix
         {
           home-manager.useGlobalPkgs = true;
           home-manager.useUserPackages = true;
@@ -49,7 +47,6 @@ let
               ./home/home.nix
               catppuccin.homeModules.catppuccin
               nixvim.homeModules.nixvim
-              stylix.homeModules.stylix
               nix-index-database.homeModules.nix-index
             ];
           };
