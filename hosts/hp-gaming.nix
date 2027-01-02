@@ -33,8 +33,8 @@
     "nvidia_drm"
   ];
   boot.extraModulePackages = [ ];
+  boot.consoleLogLevel = 2;
   boot.kernelParams = [
-    "loglevel=2"
     "rd.systemd.show_status=false"
     "rd.udev.log_level=0"
     "udev.log_priority=2"
@@ -67,9 +67,6 @@
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
   services.xserver.videoDrivers = [ "nvidia" ];
-  hardware.graphics.extraPackages = with pkgs; [
-    nvidia-vaapi-driver
-  ];
   hardware.nvidia = {
     open = false;
     prime = {
@@ -82,7 +79,6 @@
     };
     nvidiaSettings = true;
     modesetting.enable = true;
-    dynamicBoost.enable = true;
     powerManagement = {
       enable = true;
       finegrained = true;
@@ -97,4 +93,6 @@
   };
 
   custom.networking.wirelessInterface = "wlo1";
+
+  custom.memory.swapfileSizeMiB = 32 * 1024;
 }
