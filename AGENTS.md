@@ -72,7 +72,7 @@ This repository currently does not contain standard unit tests or NixOS VM tests
 
 ### Host Roles
 - `hp-omnibook`: HP OmniBook 7 14-fr0xxx (board `8E3B`, Arrow Lake-H / Core Ultra 7 255H), `xe` iGPU driver, Intel NPU/compute, battery charge-limit patches, HP BIOS updater.
-- `nixos-ideapad`: Lenovo laptop, Intel graphics, power management optimized (powersave).
+- `nixos-ideapad`: Lenovo IdeaPad 5 14IIL05 (`81YH`, Ice Lake Core i5-1035G1, 8 GiB RAM), Intel Iris Plus G1, notebook power management, battery charge-limit support.
 - `hp-gaming`: HP Pavilion Gaming Laptop 15-dk1xxx (board `8741`, CometLake-H + GTX 1660 Ti Max-Q), Nvidia PRIME offload, CUDA support, gaming optimizations, HP BIOS updater.
 
 ## 4. Specific Component Rules
