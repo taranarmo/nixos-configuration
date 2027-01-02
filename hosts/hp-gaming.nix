@@ -68,7 +68,7 @@
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
   services.xserver.videoDrivers = [ "nvidia" ];
   hardware.nvidia = {
-    open = false;
+    open = true;
     prime = {
       offload = {
         enable = true;
@@ -82,6 +82,7 @@
     powerManagement = {
       enable = true;
       finegrained = true;
+      kernelSuspendNotifier = true;
     };
     package = config.boot.kernelPackages.nvidiaPackages.stable;
   };
