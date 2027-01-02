@@ -52,6 +52,7 @@
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
 
   custom.notebook.enable = true;
+  custom.battery-manager.enable = true;
 
   custom.networking.wirelessInterface = "wlp0s20f3";
 

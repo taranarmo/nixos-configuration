@@ -42,6 +42,18 @@ let
     }
   '';
 
+  findBatFn = ''
+    find_bat() {
+      local b
+      for b in /sys/class/power_supply/BAT*; do
+        [ -d "$b" ] || continue
+        printf '%s\n' "$b"
+        return 0
+      done
+      return 1
+    }
+  '';
+
   # Helper script that writes to sysfs. Runs as root.
   writeScript = pkgs.writeShellScriptBin "battery-charge-control-write" ''
     set -euo pipefail
@@ -55,6 +67,8 @@ let
         echo "apple_limit"
       elif [ -f "/sys/class/power_supply/BAT0/charge_control_end_threshold" ]; then
         echo "thinkpad_limit"
+      elif [ -f "/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode" ]; then
+        echo "ideapad_acpi"
       elif [ -f "/sys/bus/platform/drivers/ideapad_laptop/VPC2004:00/conservation_mode" ]; then
         echo "ideapad"
       elif [ -f "/sys/devices/platform/ideapad/conservation_mode" ]; then
@@ -97,6 +111,13 @@ let
         ;;
       thinkpad_limit)
         echo "$val" > /sys/class/power_supply/BAT0/charge_control_end_threshold
+        ;;
+      ideapad_acpi)
+        if [ "$val" = "80" ]; then
+          echo 1 > /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode
+        else
+          echo 0 > /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode
+        fi
         ;;
       ideapad)
         if [ "$val" = "80" ]; then
@@ -157,6 +178,8 @@ let
   cliScript = pkgs.writeShellScriptBin "battery-charge-control" ''
     set -euo pipefail
 
+    ${findBatFn}
+
     detect_interface() {
       if [ -f "/sys/class/power_supply/BAT0/charge_control_limit_max" ]; then
         echo "sysfs_limit"
@@ -164,6 +187,8 @@ let
         echo "apple_limit"
       elif [ -f "/sys/class/power_supply/BAT0/charge_control_end_threshold" ]; then
         echo "thinkpad_limit"
+      elif [ -f "/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode" ]; then
+        echo "ideapad_acpi"
       elif [ -f "/sys/bus/platform/drivers/ideapad_laptop/VPC2004:00/conservation_mode" ]; then
         echo "ideapad"
       elif [ -f "/sys/devices/platform/ideapad/conservation_mode" ]; then
@@ -190,6 +215,10 @@ let
           ;;
         thinkpad_limit)
           cat /sys/class/power_supply/BAT0/charge_control_end_threshold
+          ;;
+        ideapad_acpi)
+          val=$(cat /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode)
+          [ "$val" = "1" ] && echo "80" || echo "100"
           ;;
         ideapad)
           val=$(cat /sys/bus/platform/drivers/ideapad_laptop/VPC2004:00/conservation_mode)
@@ -263,10 +292,7 @@ let
         pkill -RTMIN+8 waybar || true
         ;;
       status)
-        bat="/sys/class/power_supply/BAT0"
-        if [ ! -d "$bat" ]; then
-          exit 0
-        fi
+        bat=$(find_bat) || exit 0
         cap=$(cat "$bat/capacity" 2>/dev/null || echo "0")
         status=$(cat "$bat/status" 2>/dev/null || echo "Unknown")
         
@@ -391,20 +417,24 @@ in
           set -eu
           notified=false
 
-          # Hardware charge control (e.g. hp-wmi charge_behaviour) supersedes
-          # the soft-limit notifier.
-          if [ -f /sys/class/power_supply/BAT0/charge_behaviour ]; then
+          ${findBatFn}
+
+          # Hardware charge control (e.g. hp-wmi charge_behaviour or IdeaPad
+          # conservation_mode) supersedes the soft-limit notifier.
+          if [ -f /sys/class/power_supply/BAT0/charge_behaviour ] \
+            || [ -f /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode ]; then
             exit 0
           fi
 
           while true; do
-            if [ -f "$HOME/.config/battery-soft-limit" ] && [ -d "/sys/class/power_supply/BAT0" ]; then
+            bat=$(find_bat || true)
+            if [ -f "$HOME/.config/battery-soft-limit" ] && [ -n "$bat" ]; then
               limit=$(cat "$HOME/.config/battery-soft-limit" 2>/dev/null || echo "80")
               limit=$(echo "$limit" | tr -cd '0-9')
               if [ -z "$limit" ]; then limit=80; fi
               
-              cap=$(cat /sys/class/power_supply/BAT0/capacity 2>/dev/null || echo "0")
-              status=$(cat /sys/class/power_supply/BAT0/status 2>/dev/null || echo "Unknown")
+              cap=$(cat "$bat/capacity" 2>/dev/null || echo "0")
+              status=$(cat "$bat/status" 2>/dev/null || echo "Unknown")
               
               if [ "$status" = "Charging" ] && [ "$cap" -ge "$limit" ]; then
                 if [ "$notified" = "false" ]; then
@@ -445,6 +475,12 @@ in
         StateDirectory = "battery-charge-hold";
         StateDirectoryMode = "755";
         ExecStart = "${pkgs.writeShellScript "battery-charge-hold-daemon" ''
+          # IdeaPad conservation_mode is enforced by EC firmware directly; no
+          # software hold loop is needed.
+          if [ -f /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode ]; then
+            exit 0
+          fi
+
           bat=/sys/class/power_supply/BAT0
           cb="$bat/charge_behaviour"
           # The battery may register after multi-user (hp-wmi seeds the

@@ -13,6 +13,8 @@ let
     limit=$(cat /var/lib/battery-charge-hold/limit 2>/dev/null)
     if [ "$limit" = "80" ]; then
       printf '{"text":"(80)","class":"capped"}\n'
+    elif [ "$(cat /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode 2>/dev/null)" = "1" ]; then
+      printf '{"text":"(cap)","class":"capped"}\n'
     else
       printf '{"text":"","class":""}\n'
     fi
